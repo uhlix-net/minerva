@@ -155,9 +155,22 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     return r ? { ok: true } : bad(reply, "space not found", 404);
   });
 
-  app.delete("/api/spaces/:key", { preHandler: requireAdmin }, async (req) => {
-    await q(`DELETE FROM spaces WHERE key = $1`, [(req.params as { key: string }).key]);
-    return { ok: true };
+  // Deletes the space, all of its pages (with their history) and the attachments uploaded to those pages.
+  app.delete("/api/spaces/:key", { preHandler: requireAdmin }, async (req, reply) => {
+    const { key } = req.params as { key: string };
+    const files = await tx(async (c) => {
+      const s = (await c.query(`SELECT id FROM spaces WHERE key = $1`, [key])).rows[0];
+      if (!s) return null;
+      const att = await c.query(
+        `DELETE FROM attachments WHERE page_id IN (SELECT id FROM pages WHERE space_id = $1) RETURNING path`,
+        [s.id],
+      );
+      await c.query(`DELETE FROM spaces WHERE id = $1`, [s.id]);
+      return att.rows.map((r) => r.path as string);
+    });
+    if (!files) return bad(reply, "space not found", 404);
+    for (const f of files) await fsp.rm(path.join(attDir, f), { force: true }).catch(() => {});
+    return { ok: true, attachments: files.length };
   });
 
   // ---- pages --------------------------------------------------------------------------

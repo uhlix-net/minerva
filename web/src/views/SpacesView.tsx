@@ -1,16 +1,21 @@
-import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useSession } from "../App";
 import { api, type Space } from "../api";
 import { CreateSpaceModal } from "./CreateSpaceModal";
+import { DeleteSpaceModal } from "./DeleteSpaceModal";
 import { SpaceCard } from "./Home";
 
 export function SpacesView() {
+  const { me } = useSession();
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [filter, setFilter] = useState("");
   const [modal, setModal] = useState(false);
-  useEffect(() => {
+  const [deleting, setDeleting] = useState<Space | null>(null);
+  const load = useCallback(() => {
     api.get<Space[]>("/api/spaces").then(setSpaces);
   }, []);
+  useEffect(load, [load]);
   const f = filter.toLowerCase();
   const shown = spaces.filter((s) => !f || s.name.toLowerCase().includes(f) || s.key.toLowerCase().includes(f));
   return (
@@ -24,10 +29,27 @@ export function SpacesView() {
       </div>
       <div className="grid">
         {shown.map((s) => (
-          <SpaceCard key={s.id} s={s} />
+          <div key={s.id} className="card-wrap">
+            <SpaceCard s={s} />
+            {me?.is_admin && (
+              <button className="btn subtle icon danger card-action" title="Delete space" aria-label={`Delete space ${s.name}`} onClick={() => setDeleting(s)}>
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
         ))}
       </div>
       {modal && <CreateSpaceModal onClose={() => setModal(false)} />}
+      {deleting && (
+        <DeleteSpaceModal
+          space={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }

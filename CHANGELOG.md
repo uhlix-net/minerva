@@ -2,6 +2,13 @@
 
 All notable changes to Minerva. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.3.3 (unreleased)
+
+### Added
+- **Delete a space**: administrators get a trash button on each space card on the **Spaces** page. Deleting asks
+  you to type the space key, then removes the space, its pages, their history and the attachments uploaded to
+  them (database rows and files).
+
 ## 0.3.2 (2026-11-22)
 
 ### Added
