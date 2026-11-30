@@ -1036,6 +1036,28 @@ a.card:hover {
   box-shadow: var(--shadow-overlay);
   transform: translateY(-1px);
 }
+.card-wrap {
+  position: relative;
+}
+.card-wrap > .card {
+  height: 100%;
+}
+.card-action {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.card-wrap:hover > .card-action,
+.card-action:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .card-action {
+    opacity: 1;
+  }
+}
 .card h3 {
   margin: 10px 0 4px;
   font-size: 1.05em;

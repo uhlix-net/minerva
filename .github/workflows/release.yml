@@ -27,7 +27,7 @@ jobs:
         id: v
         # Pre-releases (v0.3.0-rc.1) don't move :latest and are marked as pre-release on GitHub.
         run: |
-          v=${GITHUB_REF_NAME#v}
+          v=${GITHUB_REF_NAME#v}; v=${v//\//-}  # pull requests: "2/merge" is not a valid image tag
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if [[ "$v" == *-* ]]; then
             echo "tags=docker.io/uhlix/minerva:$v" >> "$GITHUB_OUTPUT"
