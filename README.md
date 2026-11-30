@@ -58,7 +58,7 @@ The screenshots use made-up demo content.
 kubectl create namespace minerva
 kubectl -n minerva create secret tls minerva-tls --cert=tls.crt --key=tls.key
 # chart: minerva-<version>.tgz from https://github.com/uhlix-net/minerva/releases
-helm install minerva https://github.com/uhlix-net/minerva/releases/download/v0.3.2/minerva-0.3.2.tgz \
+helm install minerva https://github.com/uhlix-net/minerva/releases/download/v0.3.3/minerva-0.3.3.tgz \
   --namespace minerva \
   --set baseUrl=https://wiki.example.com \
   --set ingress.tls.secretName=minerva-tls
