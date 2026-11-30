@@ -1,9 +1,10 @@
-import { ChevronRight, Clock, FileText, History, Maximize2, Minimize2, MoreHorizontal, Pencil, Printer, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, Clock, Copy, FileText, History, Link2, Maximize2, Minimize2, MoreHorizontal, Pencil, Printer, RotateCcw, Star, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, pageUrl, timeAgo, type Page } from "../api";
 import { DocView } from "../editor/Doc";
 import { usePrefs } from "../prefs";
+import { CopyPageModal } from "./CopyPageModal";
 import { initials } from "./Layout";
 
 interface Version {
@@ -54,15 +55,18 @@ export function PageView() {
   const [history, setHistory] = useState(false);
   const [preview, setPreview] = useState<{ version: number; title: string; body: unknown; body_md: string | null } | null>(null);
   const [menu, setMenu] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
     setErr("");
     api
-      .get<Page>(`/api/pages/${id}`)
+      .get<Page>(`/api/pages/${id}?view=1`)
       .then((p) => {
         setPage(p);
         document.title = `${p.title} · ${p.space_name}`;
+        window.dispatchEvent(new Event("minerva:recent"));
       })
       .catch((e) => setErr(e.message));
   }, [id]);
@@ -91,6 +95,23 @@ export function PageView() {
     setPreview(null);
     window.dispatchEvent(new Event("minerva:tree"));
     load();
+  };
+
+  const toggleStar = async () => {
+    if (!page) return;
+    const r = await (page.starred ? api.del<{ starred: boolean }>(`/api/pages/${page.id}/star`) : api.put<{ starred: boolean }>(`/api/pages/${page.id}/star`));
+    setPage({ ...page, starred: r.starred });
+    window.dispatchEvent(new Event("minerva:stars"));
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      window.prompt("Copy this link", window.location.href);
+    }
   };
 
   const remove = async () => {
@@ -125,14 +146,23 @@ export function PageView() {
           <Link className="btn primary" to={`/s/${key}/p/${id}/edit`} title="Edit (E)">
             <Pencil size={15} /> Edit
           </Link>
+          <button
+            className={`btn subtle icon${page.starred ? " starred" : ""}`}
+            title={page.starred ? "Unstar" : "Star"}
+            aria-label={page.starred ? "Unstar page" : "Star page"}
+            aria-pressed={!!page.starred}
+            onClick={toggleStar}
+          >
+            <Star size={16} fill={page.starred ? "currentColor" : "none"} />
+          </button>
+          <button className="btn subtle icon" title={copied ? "Link copied" : "Copy link"} aria-label="Copy link" onClick={copyLink}>
+            {copied ? <Check size={16} /> : <Link2 size={16} />}
+          </button>
           <button className="btn subtle icon" title={wide ? "Standard width" : "Full width"} aria-label="Toggle width" onClick={() => setPrefs({ width: wide ? "standard" : "full" })}>
             {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
           <button className="btn subtle icon" title="Print (Ctrl+P)" aria-label="Print" onClick={() => window.print()}>
             <Printer size={16} />
-          </button>
-          <button className="btn subtle icon" title="Page history" aria-label="Page history" onClick={() => setHistory(!history)}>
-            <History size={16} />
           </button>
           <div ref={menuRef} style={{ position: "relative" }}>
             <button className="btn subtle icon" aria-label="More actions" onClick={() => setMenu(!menu)}>
@@ -140,8 +170,23 @@ export function PageView() {
             </button>
             {menu && (
               <div className="menu" onMouseLeave={() => setMenu(false)}>
-                <button className="item" onClick={() => navigator.clipboard?.writeText(window.location.href)}>
-                  <FileText size={16} /> Copy link
+                <button
+                  className="item"
+                  onClick={() => {
+                    setMenu(false);
+                    setHistory(!history);
+                  }}
+                >
+                  <History size={16} /> Page history
+                </button>
+                <button
+                  className="item"
+                  onClick={() => {
+                    setMenu(false);
+                    setCopying(true);
+                  }}
+                >
+                  <Copy size={16} /> Copy page
                 </button>
                 <button className="item" style={{ color: "var(--danger)" }} onClick={remove}>
                   <Trash2 size={16} /> Delete page
@@ -187,6 +232,7 @@ export function PageView() {
           </div>
         )}
       </div>
+      {copying && <CopyPageModal page={page} onClose={() => setCopying(false)} />}
       {history && <HistoryDrawer page={page} onClose={() => setHistory(false)} onPreview={showVersion} />}
     </div>
   );

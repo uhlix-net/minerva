@@ -84,6 +84,16 @@ export interface Page {
   updated_by: string | null;
   ancestors: { id: number; title: string }[];
   children: { id: number; title: string }[];
+  starred?: boolean;
+}
+
+/** A page in the sidebar's Starred / Recent lists. */
+export interface PageRef {
+  id: number;
+  title: string;
+  space_key: string;
+  space_name: string;
+  space_color: string;
 }
 
 export const pageUrl = (spaceKey: string, id: number) => `/s/${spaceKey}/p/${id}`;

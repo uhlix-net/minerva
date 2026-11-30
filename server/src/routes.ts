@@ -10,7 +10,7 @@ import { one, q, tx } from "./db.js";
 import { AUTH_KINDS, authSettingsView, resetAuthSettings, saveAuthSettings, type AuthKind } from "./auth-settings.js";
 import { authProviders, isConfigured, loaded, runChecks } from "./modules/registry.js";
 import type { ModuleContext, PasswordAuthProvider } from "./modules/types.js";
-import { createPage, pageTree, updatePage, VersionConflict } from "./pages.js";
+import { copyPage, createPage, pageTree, updatePage, VersionConflict } from "./pages.js";
 
 const user = (req: unknown) => (req as { user: SessionUser }).user;
 const bad = (reply: any, msg: string, code = 400) => reply.code(code).send({ error: msg });
@@ -193,7 +193,54 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
       [id],
     );
     const children = await q(`SELECT id, title FROM pages WHERE parent_id = $1 ORDER BY position, title`, [id]);
-    return { ...p, ancestors, children };
+    const uid = user(req).id;
+    // ?view=1 (the page view, not the editor) records the visit for the sidebar's Recent list.
+    if ((req.query as { view?: string }).view === "1")
+      await q(
+        `INSERT INTO page_views(user_id, page_id) VALUES ($1, $2) ON CONFLICT (user_id, page_id) DO UPDATE SET viewed_at = now()`,
+        [uid, id],
+      );
+    const starred = !!(await one(`SELECT 1 FROM page_stars WHERE user_id = $1 AND page_id = $2`, [uid, id]));
+    return { ...p, ancestors, children, starred };
+  });
+
+  // ---- stars / recently viewed (per user) ---------------------------------------------
+  app.put("/api/pages/:id/star", { preHandler: requireUser }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    if (!(await one(`SELECT 1 FROM pages WHERE id = $1`, [id]))) return bad(reply, "page not found", 404);
+    await q(`INSERT INTO page_stars(user_id, page_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [user(req).id, id]);
+    return { starred: true };
+  });
+
+  app.delete("/api/pages/:id/star", { preHandler: requireUser }, async (req) => {
+    await q(`DELETE FROM page_stars WHERE user_id = $1 AND page_id = $2`, [user(req).id, Number((req.params as { id: string }).id)]);
+    return { starred: false };
+  });
+
+  app.get("/api/me/stars", { preHandler: requireUser }, async (req) =>
+    q(
+      `SELECT p.id, p.title, s.key AS space_key, s.name AS space_name, s.color AS space_color
+         FROM page_stars st JOIN pages p ON p.id = st.page_id JOIN spaces s ON s.id = p.space_id
+        WHERE st.user_id = $1 ORDER BY lower(p.title)`,
+      [user(req).id],
+    ),
+  );
+
+  app.get("/api/me/recent", { preHandler: requireUser }, async (req) =>
+    q(
+      `SELECT p.id, p.title, s.key AS space_key, s.name AS space_name, s.color AS space_color, v.viewed_at
+         FROM page_views v JOIN pages p ON p.id = v.page_id JOIN spaces s ON s.id = p.space_id
+        WHERE v.user_id = $1 ORDER BY v.viewed_at DESC LIMIT 10`,
+      [user(req).id],
+    ),
+  );
+
+  app.post("/api/pages/:id/copy", { preHandler: requireUser }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const b = z.object({ title: z.string().trim().min(1).max(255), includeChildren: z.boolean().default(false) }).safeParse(req.body);
+    if (!b.success) return bad(reply, "title required");
+    const newId = await copyPage(id, b.data.title, b.data.includeChildren, user(req).id);
+    return newId ? { id: newId } : bad(reply, "page not found", 404);
   });
 
   app.post("/api/pages", { preHandler: requireUser }, async (req, reply) => {
