@@ -1,7 +1,7 @@
-import { ChevronDown, ChevronRight, FileText, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Clock, FileText, Plus, Star } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, pageUrl, type Space, type TreeNode } from "../api";
+import { api, pageUrl, type PageRef, type Space, type TreeNode } from "../api";
 
 type SpaceTree = Space & { tree: TreeNode[] };
 
@@ -18,6 +18,86 @@ function useSpace(key: string) {
   return space;
 }
 
+/** The signed-in user's starred or recently viewed pages (all spaces); reloads on the given window event. */
+function usePageRefs(url: string, event: string) {
+  const [list, setList] = useState<PageRef[]>([]);
+  useEffect(() => {
+    const load = () => api.get<PageRef[]>(url).then(setList).catch(() => {});
+    load();
+    window.addEventListener(event, load);
+    window.addEventListener("minerva:tree", load);
+    return () => {
+      window.removeEventListener(event, load);
+      window.removeEventListener("minerva:tree", load);
+    };
+  }, [url, event]);
+  return list;
+}
+
+const FOLD_KEY = "minerva.sidebar.folded";
+function useFolded() {
+  const [folded, setFolded] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) ?? "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (id: string) =>
+    setFolded((f) => {
+      const n = new Set(f);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      try {
+        localStorage.setItem(FOLD_KEY, JSON.stringify([...n]));
+      } catch {
+        /* private mode: not remembered */
+      }
+      return n;
+    });
+  return { folded, toggle };
+}
+
+function RefSection({ id, title, icon, list, empty, current, spaceKey, folded, onToggle }: {
+  id: string;
+  title: string;
+  icon: ReactNode;
+  list: PageRef[];
+  empty: string;
+  current: number;
+  spaceKey: string;
+  folded: boolean;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <div className="side-section">
+      <button className="side-title side-fold" aria-expanded={!folded} onClick={() => onToggle(id)}>
+        <span>
+          {icon} {title}
+        </span>
+        {folded ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+      </button>
+      {!folded &&
+        (list.length ? (
+          <ul className="tree">
+            {list.map((p) => (
+              <li key={p.id}>
+                <div className={`tree-row ref-row${p.id === current ? " active" : ""}`}>
+                  <span className="ref-dot" style={{ background: p.space_color }} title={p.space_name} />
+                  <Link to={pageUrl(p.space_key, p.id)} title={p.space_key === spaceKey ? p.title : `${p.title} (${p.space_name})`}>
+                    {p.title}
+                  </Link>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="muted ref-empty">{empty}</div>
+        ))}
+    </div>
+  );
+}
+
 export function Sidebar({ spaceKey, collapsed }: { spaceKey: string; collapsed: boolean }) {
   const space = useSpace(spaceKey);
   const { id } = useParams();
@@ -26,6 +106,9 @@ export function Sidebar({ spaceKey, collapsed }: { spaceKey: string; collapsed: 
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  const stars = usePageRefs("/api/me/stars", "minerva:stars");
+  const recent = usePageRefs("/api/me/recent", "minerva:recent");
+  const { folded, toggle } = useFolded();
 
   const kids = useMemo(() => {
     const m = new Map<number | null, TreeNode[]>();
@@ -137,6 +220,28 @@ export function Sidebar({ spaceKey, collapsed }: { spaceKey: string; collapsed: 
               </div>
             </span>
           </Link>
+          <RefSection
+            id="starred"
+            title="Starred"
+            icon={<Star size={12} style={{ verticalAlign: -1 }} />}
+            list={stars}
+            empty="Star a page to keep it here."
+            current={current}
+            spaceKey={spaceKey}
+            folded={folded.has("starred")}
+            onToggle={toggle}
+          />
+          <RefSection
+            id="recent"
+            title="Recent"
+            icon={<Clock size={12} style={{ verticalAlign: -1 }} />}
+            list={recent}
+            empty="Pages you open show up here."
+            current={current}
+            spaceKey={spaceKey}
+            folded={folded.has("recent")}
+            onToggle={toggle}
+          />
           <div className="side-section">
             <div className="side-title">
               <span>

@@ -82,6 +82,45 @@ export async function updatePage(
   });
 }
 
+/**
+ * Copy a page (optionally with its child pages) next to the original, as new pages at version 1.
+ * Attachments are shared: the copy links to the same attachment files.
+ */
+export async function copyPage(srcId: number, title: string, includeChildren: boolean, userId: number): Promise<number | null> {
+  return tx(async (c) => {
+    const src = (await c.query(`SELECT space_id, parent_id FROM pages WHERE id = $1`, [srcId])).rows[0];
+    if (!src) return null;
+    const insert = async (fromId: number, parentId: number | null, position: number, newTitle?: string): Promise<number> => {
+      const r = await c.query(
+        `INSERT INTO pages(space_id, parent_id, title, body, body_md, body_text, position, created_by, updated_by)
+         SELECT space_id, $2, coalesce($3, title), body, body_md, body_text, $4, $5, $5 FROM pages WHERE id = $1
+         RETURNING id, title, body, body_md`,
+        [fromId, parentId, newTitle ?? null, position, userId],
+      );
+      const n = r.rows[0];
+      await c.query(`INSERT INTO page_versions(page_id, version, title, body, body_md, updated_by) VALUES ($1, 1, $2, $3, $4, $5)`, [
+        n.id,
+        n.title,
+        n.body,
+        n.body_md,
+        userId,
+      ]);
+      if (includeChildren) {
+        const kids = await c.query(`SELECT id, position FROM pages WHERE parent_id = $1 ORDER BY position, title`, [fromId]);
+        for (const k of kids.rows) await insert(k.id, n.id, k.position);
+      }
+      return n.id;
+    };
+    const pos = (
+      await c.query(`SELECT coalesce(max(position), -1) + 1 AS p FROM pages WHERE space_id = $1 AND parent_id IS NOT DISTINCT FROM $2`, [
+        src.space_id,
+        src.parent_id,
+      ])
+    ).rows[0].p;
+    return insert(srcId, src.parent_id, pos, title);
+  });
+}
+
 export async function pageTree(spaceId: number) {
   return q(
     `SELECT id, parent_id, title, position FROM pages WHERE space_id = $1 ORDER BY parent_id NULLS FIRST, position, title`,

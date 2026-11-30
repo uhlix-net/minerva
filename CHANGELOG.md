@@ -8,6 +8,16 @@ All notable changes to Minerva. Versions follow [semantic versioning](https://se
 - **Delete a space**: administrators get a trash button on each space card on the **Spaces** page. Deleting asks
   you to type the space key, then removes the space, its pages, their history and the attachments uploaded to
   them (database rows and files).
+- **Starred pages**: a star button next to *Edit* stars or unstars a page for you. Starred pages are listed in a
+  **Starred** section at the top of the sidebar.
+- **Recent**: the sidebar's **Recent** section lists the last 10 pages you opened (from every space; a coloured dot
+  shows each page's space). Starred and Recent can be folded away; the sidebar remembers it.
+- **Copy page** (page menu `…`): copies the page next to the original under a new title, optionally with all of
+  its child pages. The copy starts its own page history; images and files are shared with the original.
+
+### Changed
+- **Copy link** is a button on the page bar instead of an item in the page menu, and shows a tick once copied.
+- **Page history** moved from the page bar into the page menu (`…`).
 
 ## 0.3.2 (2026-11-22)
 

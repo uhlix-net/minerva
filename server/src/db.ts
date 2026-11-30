@@ -107,6 +107,22 @@ const MIGRATIONS: string[] = [
     value jsonb NOT NULL
   );
   `,
+  // 0.3.3: per-user starred pages and recently viewed pages (sidebar)
+  `
+  CREATE TABLE page_stars (
+    user_id    int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    page_id    int NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, page_id)
+  );
+  CREATE TABLE page_views (
+    user_id   int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    page_id   int NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    viewed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, page_id)
+  );
+  CREATE INDEX page_views_recent ON page_views(user_id, viewed_at DESC);
+  `,
 ];
 
 export async function migrate(log: (m: string) => void) {
