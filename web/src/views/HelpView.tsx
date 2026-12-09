@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useSession } from "../App";
 import { DocView } from "../editor/Doc";
@@ -242,124 +242,272 @@ function MarkdownGuide() {
   );
 }
 
-/** A copyable-looking code sample. */
-function Code({ children }: { children: string }) {
+/** A dark code block with a Copy button (API examples). */
+function Code({ children, label }: { children: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
   return (
-    <pre className="help-src" style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>
-      {children}
-    </pre>
+    <div className="api-code">
+      <div className="api-code-bar">
+        <span>{label ?? "shell"}</span>
+        <button
+          className="api-copy"
+          onClick={() => {
+            navigator.clipboard.writeText(children).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre>{children}</pre>
+    </div>
   );
 }
+
+type Method = "GET" | "POST" | "PUT" | "DELETE";
+
+/** One endpoint: coloured method, path, the scope it needs, what it does, then an example. */
+function Endpoint({ method, path, scope, children, example }: { method: Method; path: string; scope: "read" | "write" | "spaces"; children: ReactNode; example: string }) {
+  return (
+    <div className="api-endpoint">
+      <div className="api-endpoint-head">
+        <span className={`api-method ${method.toLowerCase()}`}>{method}</span>
+        <code className="api-path">{path}</code>
+        <span className={`api-scope ${scope}`}>{scope}</span>
+      </div>
+      <p className="api-desc">{children}</p>
+      <Code>{example}</Code>
+    </div>
+  );
+}
+
+function Callout({ kind = "info", title, children }: { kind?: "info" | "warn"; title: string; children: ReactNode }) {
+  return (
+    <div className={`api-callout ${kind}`}>
+      <strong>{title}</strong>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+const API_SECTIONS = [
+  { id: "start", title: "Quick start" },
+  { id: "auth", title: "Authentication & scopes" },
+  { id: "spaces", title: "Spaces" },
+  { id: "pages", title: "Pages" },
+  { id: "more", title: "Search, history & files" },
+  { id: "errors", title: "Errors" },
+];
 
 function ApiGuide() {
   const base = window.location.origin;
   return (
     <>
-      <p>
-        Everything the web app does is available over a JSON API, so scripts and automation can read and write pages and create spaces. Create a token under{" "}
-        <Link to="/preferences">Preferences &gt; API tokens</Link>, send it with every request, and the call runs as you.
+      <p className="muted" style={{ marginTop: 0 }}>
+        Everything the web app does is available over a JSON API, so scripts and automation can read and write pages and create spaces. Calls run as the
+        person who owns the token.
       </p>
+      <div className="help-toc">
+        {API_SECTIONS.map((x) => (
+          <a key={x.id} className="lozenge" href={`#api-${x.id}`}>
+            {x.title}
+          </a>
+        ))}
+      </div>
 
-      <section className="help-section">
-        <h2>Authentication</h2>
+      <section id="api-start" className="help-section">
+        <h2>Quick start</h2>
+        <ol className="api-steps">
+          <li>
+            <strong>Create a token</strong>
+            <span>
+              <Link to="/preferences">Preferences &gt; API tokens</Link>: give it a name, the scopes it needs and an expiry. Copy it when it is shown; it appears only
+              once.
+            </span>
+          </li>
+          <li>
+            <strong>Send it with every request</strong>
+            <span>
+              In the <code>Authorization</code> header. No login and no other header is needed.
+            </span>
+          </li>
+          <li>
+            <strong>Try it</strong>
+            <span>This should print your own account:</span>
+          </li>
+        </ol>
+        <Code>{`export TOKEN=mnv_...                      # the token you copied
+curl -H "Authorization: Bearer $TOKEN" ${base}/api/me`}</Code>
+      </section>
+
+      <section id="api-auth" className="help-section">
+        <h2>Authentication &amp; scopes</h2>
         <p>
-          Send the token in the <code>Authorization</code> header. No <code>X-Minerva</code> header and no login are needed. A wrong, revoked or expired token
-          returns <code>401</code>; a request that carries a token never falls back to a browser session.
+          Send <code>Authorization: Bearer mnv_…</code>. A wrong, revoked or expired token returns <code>401</code>; a request that carries a token never falls
+          back to a browser session.
         </p>
-        <Code>{`curl -H "Authorization: Bearer mnv_YOUR_TOKEN" ${base}/api/me`}</Code>
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Scope</th>
-              <th>Allows</th>
-            </tr>
-          </thead>
+        <div className="api-scope-grid">
+          <div className="api-scope-card">
+            <span className="api-scope read">read</span>
+            <p>All GET requests: spaces, pages, page history, search, attachments.</p>
+          </div>
+          <div className="api-scope-card">
+            <span className="api-scope write">write</span>
+            <p>Everything in read, plus create, edit, move, copy and delete pages, upload attachments, star pages, edit a space.</p>
+          </div>
+          <div className="api-scope-card">
+            <span className="api-scope spaces">spaces</span>
+            <p>
+              Everything in read, plus create spaces. It does <em>not</em> allow editing pages.
+            </p>
+          </div>
+        </div>
+        <Callout title="What a token can never do">
+          It has its owner's access, never more. It cannot use the administration endpoints or delete a space, change a password or preferences, or create and
+          revoke tokens (do that on the Preferences page). Disabling the user disables their tokens.
+        </Callout>
+      </section>
+
+      <section id="api-spaces" className="help-section">
+        <h2>Spaces</h2>
+        <Endpoint method="GET" path="/api/spaces" scope="read" example={`curl -H "Authorization: Bearer $TOKEN" ${base}/api/spaces`}>
+          List every space with its page count.
+        </Endpoint>
+        <Endpoint method="GET" path="/api/spaces/{key}" scope="read" example={`curl -H "Authorization: Bearer $TOKEN" ${base}/api/spaces/OPS`}>
+          One space with its whole page tree (ids, titles, parents).
+        </Endpoint>
+        <Endpoint
+          method="POST"
+          path="/api/spaces"
+          scope="spaces"
+          example={`curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \\
+  -d '{"key":"OPS","name":"Operations","description":"Runbooks","color":"#7a1838"}' \\
+  ${base}/api/spaces
+# -> {"key":"OPS","homePageId":123}`}
+        >
+          Create a space and its home page. The key is 2 to 16 capitals or digits, starting with a letter; description and color are optional.
+        </Endpoint>
+      </section>
+
+      <section id="api-pages" className="help-section">
+        <h2>Pages</h2>
+        <Callout kind="warn" title="Editing needs the current version">
+          A new page is created empty, then filled in with an update. The update must send the page's current <code>version</code>; if someone saved it in the
+          meantime the call returns <code>409</code>, so read the page again and retry. Page text is markdown in <code>bodyMd</code> (see the Markdown tab for
+          the page elements); always send <code>"body": null</code>.
+        </Callout>
+        <Endpoint
+          method="POST"
+          path="/api/pages"
+          scope="write"
+          example={`curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \\
+  -d '{"space":"OPS","parentId":123,"title":"Backups"}' ${base}/api/pages
+# -> {"id":456}`}
+        >
+          Create an empty page. <code>parentId</code> is a page in the same space, or <code>null</code> for the top level.
+        </Endpoint>
+        <Endpoint method="GET" path="/api/pages/{id}" scope="read" example={`curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456`}>
+          Read a page: <code>title</code>, <code>body_md</code>, <code>version</code>, its children and ancestors.
+        </Endpoint>
+        <Endpoint
+          method="PUT"
+          path="/api/pages/{id}"
+          scope="write"
+          example={`curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \\
+  -d '{"title":"Backups","body":null,"bodyMd":"# Backups\\n\\nNightly at 02:00.","version":1}' \\
+  ${base}/api/pages/456`}
+        >
+          Save the title and markdown. Every save keeps the old version in the page history.
+        </Endpoint>
+        <Endpoint
+          method="POST"
+          path="/api/pages/{id}/move"
+          scope="write"
+          example={`curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \\
+  -d '{"parentId":123,"position":0}' ${base}/api/pages/456/move`}
+        >
+          Move a page under another parent (or <code>null</code>) at a position.
+        </Endpoint>
+        <Endpoint
+          method="POST"
+          path="/api/pages/{id}/copy"
+          scope="write"
+          example={`curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \\
+  -d '{"title":"Backups (copy)","includeChildren":true}' ${base}/api/pages/456/copy`}
+        >
+          Copy a page next to the original, optionally with its child pages.
+        </Endpoint>
+        <Endpoint method="DELETE" path="/api/pages/{id}" scope="write" example={`curl -X DELETE -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456`}>
+          Delete a page and its children. A space's home page cannot be deleted.
+        </Endpoint>
+      </section>
+
+      <section id="api-more" className="help-section">
+        <h2>Search, history &amp; files</h2>
+        <Endpoint method="GET" path="/api/search?q={text}" scope="read" example={`curl -H "Authorization: Bearer $TOKEN" "${base}/api/search?q=backup"`}>
+          Full-text search with highlighted snippets.
+        </Endpoint>
+        <Endpoint
+          method="GET"
+          path="/api/pages/{id}/versions"
+          scope="read"
+          example={`curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456/versions
+curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456/versions/2`}
+        >
+          List the saved versions of a page; add <code>/{"{n}"}</code> for one version's content.
+        </Endpoint>
+        <Endpoint
+          method="POST"
+          path="/api/attachments"
+          scope="write"
+          example={`curl -X POST -H "Authorization: Bearer $TOKEN" -F "pageId=456" -F "file=@diagram.png" ${base}/api/attachments
+# -> {"id":7,"url":"/api/attachments/7/diagram.png"}  (use the url as the image link in markdown)`}
+        >
+          Upload an image or file (up to 25 MB). Put <code>pageId</code> before <code>file</code> in the form.
+        </Endpoint>
+      </section>
+
+      <section id="api-errors" className="help-section">
+        <h2>Errors</h2>
+        <p>
+          Errors are JSON, <code>{`{"error": "message"}`}</code>, with the usual status:
+        </p>
+        <table className="data api-errors">
           <tbody>
             <tr>
-              <td>read</td>
-              <td>All GET requests: spaces, pages, page history, search, attachments</td>
+              <td>
+                <span className="api-status">400</span>
+              </td>
+              <td>Invalid input (missing or malformed field)</td>
             </tr>
             <tr>
-              <td>write</td>
-              <td>Everything in read, plus create, edit, move, copy and delete pages, upload attachments, edit a space, star pages</td>
+              <td>
+                <span className="api-status">401</span>
+              </td>
+              <td>No token, or the token is wrong, revoked or expired</td>
             </tr>
             <tr>
-              <td>spaces</td>
-              <td>Everything in read, plus create spaces (<code>POST /api/spaces</code>)</td>
+              <td>
+                <span className="api-status">403</span>
+              </td>
+              <td>The token's scopes, or the endpoint itself, do not allow it</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="api-status">404</span>
+              </td>
+              <td>Space, page or token not found</td>
+            </tr>
+            <tr>
+              <td>
+                <span className="api-status">409</span>
+              </td>
+              <td>Conflict: the space key is taken, or the page was saved by someone else first</td>
             </tr>
           </tbody>
         </table>
-        <p>
-          A token has its owner's access, never more. It can never use the administration endpoints (<code>/api/admin/…</code>, deleting a space), change a
-          password or preferences, or manage tokens. Disabling the user disables their tokens. Token names, last use and expiry are listed on the Preferences
-          page, where you can revoke a token at any time.
-        </p>
-      </section>
-
-      <section className="help-section">
-        <h2>Spaces</h2>
-        <Code>{`# list spaces
-curl -H "Authorization: Bearer $TOKEN" ${base}/api/spaces
-
-# create a space (scope: spaces). Key: 2-16 capitals/digits starting with a letter.
-curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"key":"OPS","name":"Operations","description":"Runbooks","color":"#7a1838"}' \
-  ${base}/api/spaces
-# -> {"key":"OPS","homePageId":123}
-
-# a space with its page tree (GET /api/spaces/OPS)`}</Code>
-      </section>
-
-      <section className="help-section">
-        <h2>Pages</h2>
-        <p>
-          A page is created empty and then filled in with an update. <strong>The update must send the page's current <code>version</code></strong>: if someone
-          saved it since, the call returns <code>409</code>, so read the page again and retry. Page text is markdown (<code>bodyMd</code>, with the elements in
-          the Markdown tab); send <code>"body": null</code>.
-        </p>
-        <Code>{`# create a page under a parent (parentId null = top level of the space); returns {"id": 456}
-curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"space":"OPS","parentId":123,"title":"Backups"}' ${base}/api/pages
-
-# read it (title, body_md, version, children, ancestors)
-curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456
-
-# update it: title, bodyMd and the version you read (returns the new version)
-curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"title":"Backups","body":null,"bodyMd":"# Backups\n\nNightly at 02:00.","version":1}' ${base}/api/pages/456
-
-# move: new parent and position
-curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"parentId":123,"position":0}' ${base}/api/pages/456/move
-
-# copy, with its children
-curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"title":"Backups (copy)","includeChildren":true}' ${base}/api/pages/456/copy
-
-# delete (the space home page cannot be deleted)
-curl -X DELETE -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456`}</Code>
-      </section>
-
-      <section className="help-section">
-        <h2>Search, history and attachments</h2>
-        <Code>{`# full-text search
-curl -H "Authorization: Bearer $TOKEN" "${base}/api/search?q=backup"
-
-# page history: list versions, then one version
-curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456/versions
-curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456/versions/2
-
-# upload an image or file (scope: write); send pageId before file; the result has the URL to use in markdown
-curl -X POST -H "Authorization: Bearer $TOKEN" -F "pageId=456" -F "file=@diagram.png" ${base}/api/attachments`}</Code>
-      </section>
-
-      <section className="help-section">
-        <h2>Errors</h2>
-        <p>
-          Errors are JSON, <code>{`{"error": "message"}`}</code>, with the usual status: <code>400</code> invalid input, <code>401</code> missing, invalid or
-          expired token, <code>403</code> the token's scopes (or the endpoint) do not allow it, <code>404</code> not found, <code>409</code> conflict (an
-          existing space key, or a page saved by someone else first).
-        </p>
       </section>
     </>
   );

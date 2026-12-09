@@ -2,6 +2,15 @@
 
 All notable changes to Minerva. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.4.0-rc.2 (2026-12-09)
+
+### Changed
+- **Help > User Guide > API** redesigned: quick-start steps, scope cards, one card per endpoint (coloured method, path,
+  required scope) and dark code blocks with a **Copy** button.
+
+### Fixed
+- The multi-line curl examples on the API tab lost their line breaks (each ran together on one line).
+
 ## 0.4.0-rc.1 (2026-12-09)
 
 ### Added
