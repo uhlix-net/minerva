@@ -564,6 +564,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     return { id: r.id };
   });
 
+  // The built-in local administrator (created at first start) always keeps site admin.
+  const isBuiltin = (u: { auth_source: string; username: string }) => u.auth_source === "local" && u.username.toLowerCase() === config.bootstrapAdmin.username.toLowerCase();
+
   // Refuse changes that would leave nobody able to administer the site.
   const lastAdmin = async (id: number) =>
     !(await one(`SELECT 1 FROM users WHERE is_admin AND NOT disabled AND id <> $1`, [id]));
@@ -571,10 +574,11 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
   app.get("/api/admin/users/:id", { preHandler: requireAdmin }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const u = await one(
-      `SELECT id, username, display_name, email, auth_source, is_admin, disabled, created_at, last_login, groups FROM users WHERE id = $1`,
+      `SELECT id, username, display_name, email, auth_source, is_admin, admin_manual, admin_idp, disabled, created_at, last_login, groups FROM users WHERE id = $1`,
       [id],
     );
     if (!u) return bad(reply, "user not found", 404);
+    u.builtin = isBuiltin(u);
     const [sessions, tokens, spaces] = await Promise.all([
       q(`SELECT created_at, expires_at FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC`, [id]),
       q(
@@ -604,14 +608,19 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
       .partial()
       .safeParse(req.body);
     if (!b.success) return bad(reply, "invalid update");
-    const t = await one(`SELECT auth_source, is_admin, disabled FROM users WHERE id = $1`, [id]);
+    const t = await one(`SELECT username, auth_source, is_admin, admin_idp, disabled FROM users WHERE id = $1`, [id]);
     if (!t) return bad(reply, "user not found", 404);
+    if (b.data.isAdmin !== undefined && isBuiltin(t)) return bad(reply, "the built-in administrator always keeps site admin");
+    if (b.data.isAdmin === false && t.auth_source !== "local" && t.admin_idp) return bad(reply, "admin comes from an identity provider group: remove the person from that group");
     if (id === user(req).id && (b.data.isAdmin === false || b.data.disabled)) return bad(reply, "you cannot demote or disable yourself");
     if (t.is_admin && !t.disabled && (b.data.isAdmin === false || b.data.disabled) && (await lastAdmin(id)))
       return bad(reply, "this is the last active administrator");
     if ((b.data.displayName !== undefined || b.data.email !== undefined) && t.auth_source !== "local")
       return bad(reply, "name and email of single sign-on users come from the identity provider");
-    if (b.data.isAdmin !== undefined) await q(`UPDATE users SET is_admin = $2 WHERE id = $1`, [id, b.data.isAdmin]);
+    if (b.data.isAdmin !== undefined) {
+      if (t.auth_source === "local") await q(`UPDATE users SET is_admin = $2 WHERE id = $1`, [id, b.data.isAdmin]);
+      else await q(`UPDATE users SET admin_manual = $2, is_admin = ($2 OR admin_idp) WHERE id = $1`, [id, b.data.isAdmin]);
+    }
     if (b.data.displayName !== undefined) await q(`UPDATE users SET display_name = $2 WHERE id = $1`, [id, b.data.displayName]);
     if (b.data.email !== undefined) await q(`UPDATE users SET email = $2 WHERE id = $1`, [id, b.data.email || null]);
     if (b.data.disabled !== undefined) {
@@ -647,9 +656,10 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
   // tokens, stars, history and space grants go with them. A single sign-on user who signs in again gets a fresh account.
   app.delete("/api/admin/users/:id", { preHandler: requireAdmin }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
-    const t = await one(`SELECT is_admin, disabled FROM users WHERE id = $1`, [id]);
+    const t = await one(`SELECT username, auth_source, is_admin, disabled FROM users WHERE id = $1`, [id]);
     if (!t) return bad(reply, "user not found", 404);
     if (id === user(req).id) return bad(reply, "you cannot delete yourself");
+    if (isBuiltin(t)) return bad(reply, "the built-in administrator cannot be deleted");
     if (t.is_admin && !t.disabled && (await lastAdmin(id))) return bad(reply, "this is the last active administrator");
     await q(`DELETE FROM users WHERE id = $1`, [id]);
     return { ok: true };

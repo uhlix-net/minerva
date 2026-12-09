@@ -124,7 +124,7 @@ export async function upsertExternalUser(id: ExternalIdentity): Promise<number> 
   if (id.source === "local") return Number(id.externalId);
   const existing = await one(`SELECT id FROM users WHERE auth_source = $1 AND external_id = $2`, [id.source, id.externalId]);
   if (existing) {
-    await q(`UPDATE users SET display_name = $2, email = $3, is_admin = $4, groups = $5 WHERE id = $1`, [
+    await q(`UPDATE users SET display_name = $2, email = $3, admin_idp = $4, is_admin = ($4 OR admin_manual), groups = $5 WHERE id = $1`, [
       existing.id,
       id.displayName,
       id.email ?? null,
@@ -137,8 +137,8 @@ export async function upsertExternalUser(id: ExternalIdentity): Promise<number> 
   let username = id.username;
   if (await one(`SELECT 1 FROM users WHERE lower(username) = lower($1)`, [username])) username = `${id.username}@${id.source}`;
   const r = await one(
-    `INSERT INTO users(username, display_name, email, auth_source, external_id, is_admin, groups)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    `INSERT INTO users(username, display_name, email, auth_source, external_id, is_admin, admin_idp, groups)
+     VALUES ($1, $2, $3, $4, $5, $6, $6, $7) RETURNING id`,
     [username, id.displayName, id.email ?? null, id.source, id.externalId, id.isAdmin, id.groups ?? []],
   );
   return r.id;

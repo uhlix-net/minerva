@@ -159,6 +159,13 @@ const MIGRATIONS: string[] = [
   INSERT INTO space_permissions(space_id, principal, role) SELECT id, 'authenticated', 'editor' FROM spaces;
   INSERT INTO space_permissions(space_id, principal, user_id, role) SELECT id, 'user', created_by, 'admin' FROM spaces WHERE created_by IS NOT NULL;
   `,
+  // 0.4.0-rc.6: site admin for single sign-on users can also be granted by hand (admin_manual); admin_idp is what the
+  // identity provider said at the last sign-in. is_admin = admin_manual OR admin_idp for those users.
+  `
+  ALTER TABLE users ADD COLUMN admin_manual boolean NOT NULL DEFAULT false;
+  ALTER TABLE users ADD COLUMN admin_idp boolean NOT NULL DEFAULT false;
+  UPDATE users SET admin_idp = is_admin WHERE auth_source <> 'local';
+  `,
 ];
 
 export async function migrate(log: (m: string) => void) {

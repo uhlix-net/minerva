@@ -130,7 +130,7 @@ export function Users() {
               </td>
               <td className="muted">{u.last_login ? timeAgo(u.last_login) : "never"}</td>
               <td>
-                <input type="checkbox" checked={u.is_admin} disabled={u.id === me?.id || u.auth_source !== "local"} title={u.auth_source !== "local" ? "Set by identity provider groups" : ""} onChange={(e) => update(u, { isAdmin: e.target.checked })} />
+                <input type="checkbox" checked={u.is_admin} disabled title="Change in Manage" readOnly />
               </td>
               <td>{u.disabled ? <span className="lozenge fail">disabled</span> : <span className="lozenge ok">active</span>}</td>
               <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>

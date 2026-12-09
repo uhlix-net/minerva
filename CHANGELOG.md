@@ -2,6 +2,15 @@
 
 All notable changes to Minerva. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.4.0-rc.6 (2026-12-09)
+
+### Changed
+- Site admin can be granted or removed by hand for **single sign-on users** too (Settings > Users > Manage). A grant made
+  here survives sign-ins; admin that comes from an identity-provider group is shown as such and is removed by taking the
+  person out of that group. (Migration 5 adds `admin_manual` / `admin_idp`.)
+- The **built-in local administrator** can no longer lose site admin or be deleted. The Admin column in the user list is
+  now read-only; use Manage.
+
 ## 0.4.0-rc.5 (2026-12-09)
 
 ### Added

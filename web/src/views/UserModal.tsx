@@ -13,6 +13,9 @@ interface Detail {
   created_at: string;
   last_login: string | null;
   groups: string[];
+  builtin: boolean;
+  admin_manual: boolean;
+  admin_idp: boolean;
   sessions: { created_at: string; expires_at: string }[];
   tokens: { id: number; name: string; prefix: string; scopes: string[]; created_at: string; last_used_at: string | null; expired: boolean }[];
   spaces: { key: string; name: string; role: "viewer" | "editor" | "admin" | null }[];
@@ -85,7 +88,10 @@ export function UserModal({ id, onClose, onChanged }: { id: number; onClose: () 
           <input className="input" value={email} disabled={!local} onChange={(e) => setEmail(e.target.value)} />
         </label>
       </div>
-      {!local && <p className="muted" style={{ fontSize: "0.85em" }}>Name, email, groups and the admin flag come from the identity provider at each sign-in.</p>}
+      {!local && <p className="muted" style={{ fontSize: "0.85em" }}>Name, email and groups come from the identity provider at each sign-in.</p>}
+      {d.builtin && <p className="muted" style={{ fontSize: "0.85em" }}>The built-in administrator always keeps site admin and cannot be deleted.</p>}
+      {!local && d.is_admin && d.admin_idp && <p className="muted" style={{ fontSize: "0.85em" }}>Site admin comes from an identity provider group; remove the person from that group to take it away.{d.admin_manual ? " It was also granted here by hand." : ""}</p>}
+      {!local && d.is_admin && !d.admin_idp && <p className="muted" style={{ fontSize: "0.85em" }}>Site admin was granted here and stays across sign-ins until you remove it.</p>}
       <div style={{ display: "flex", gap: 8, margin: "10px 0 16px", flexWrap: "wrap" }}>
         {local && (
           <button className="btn primary" disabled={!dirty || !name.trim()} onClick={() => run(() => api.put(base, { displayName: name.trim(), email: email.trim() }), "Profile saved")}>
@@ -108,9 +114,9 @@ export function UserModal({ id, onClose, onChanged }: { id: number; onClose: () 
             {d.disabled ? "Enable" : "Disable"}
           </button>
         )}
-        {local && !self && (
-          <button className="btn" onClick={() => run(() => api.put(base, { isAdmin: !d.is_admin }), d.is_admin ? "Admin removed" : "Made site admin")}>
-            {d.is_admin ? "Remove admin" : "Make admin"}
+        {!self && !d.builtin && !(d.is_admin && !local && d.admin_idp) && (
+          <button className="btn" onClick={() => run(() => api.put(base, { isAdmin: !d.is_admin }), d.is_admin ? "Site admin removed" : "Made site admin")}>
+            {d.is_admin ? "Remove site admin" : "Make site admin"}
           </button>
         )}
       </div>
@@ -177,7 +183,7 @@ export function UserModal({ id, onClose, onChanged }: { id: number; onClose: () 
         </>
       )}
 
-      {!self && (
+      {!self && !d.builtin && (
         <>
           <div className="section-title" style={{ marginTop: 20 }}>Delete user</div>
           {!deleting ? (
