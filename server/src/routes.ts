@@ -11,6 +11,7 @@ import { AUTH_KINDS, authSettingsView, resetAuthSettings, saveAuthSettings, type
 import { authProviders, isConfigured, loaded, runChecks } from "./modules/registry.js";
 import type { ModuleContext, PasswordAuthProvider } from "./modules/types.js";
 import { copyPage, createPage, pageTree, updatePage, VersionConflict } from "./pages.js";
+import { needRole, rbacParams, ROLES, roleSql, spaceOfPage } from "./rbac.js";
 
 const user = (req: unknown) => (req as { user: SessionUser }).user;
 const bad = (reply: any, msg: string, code = 400) => reply.code(code).send({ error: msg });
@@ -136,12 +137,90 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     return r.length ? { ok: true } : bad(reply, "token not found", 404);
   });
 
+  // ---- space permissions (space administrators; session only, never via API tokens) -----
+  const spaceByKey = async (key: string) => one(`SELECT id, key FROM spaces WHERE key = $1`, [key]);
+
+  app.get("/api/spaces/:key/permissions", { preHandler: requireUser }, async (req, reply) => {
+    const sp = await spaceByKey((req.params as { key: string }).key);
+    if (!(await needRole(reply, user(req), sp?.id ?? null, "admin", "space"))) return;
+    return q(
+      `SELECT sp.principal, sp.role, sp.group_name AS "group", u.id AS user_id, u.username, u.display_name
+         FROM space_permissions sp LEFT JOIN users u ON u.id = sp.user_id
+        WHERE sp.space_id = $1 ORDER BY sp.principal, lower(coalesce(u.display_name, sp.group_name, ''))`,
+      [sp!.id],
+    );
+  });
+
+  app.put("/api/spaces/:key/permissions", { preHandler: requireUser }, async (req, reply) => {
+    const b = z
+      .object({
+        grants: z
+          .array(
+            z.discriminatedUnion("principal", [
+              z.object({ principal: z.literal("authenticated"), role: z.enum(ROLES) }),
+              z.object({ principal: z.literal("user"), userId: z.number().int(), role: z.enum(ROLES) }),
+              z.object({ principal: z.literal("group"), group: z.string().trim().min(1).max(300), role: z.enum(ROLES) }),
+            ]),
+          )
+          .max(500),
+      })
+      .safeParse(req.body);
+    if (!b.success) return bad(reply, "invalid permissions");
+    const sp = await spaceByKey((req.params as { key: string }).key);
+    if (!(await needRole(reply, user(req), sp?.id ?? null, "admin", "space"))) return;
+    const seen = new Set<string>();
+    for (const g of b.data.grants) {
+      const k = g.principal === "authenticated" ? "a" : g.principal === "user" ? `u${g.userId}` : `g${g.group.toLowerCase()}`;
+      if (seen.has(k)) return bad(reply, "each user, group and 'everyone signed in' can appear once");
+      seen.add(k);
+    }
+    // Replace the whole list. A space administrator cannot remove their own admin access by mistake: global admins are exempt.
+    const me = user(req);
+    const stays = me.is_admin || b.data.grants.some((g) => g.role === "admin" && (g.principal === "user" ? g.userId === me.id : g.principal === "group" ? (me.groups ?? []).includes(g.group.toLowerCase()) : g.principal === "authenticated"));
+    if (!stays) return bad(reply, "this would remove your own administrator access to the space");
+    await tx(async (c) => {
+      await c.query(`DELETE FROM space_permissions WHERE space_id = $1`, [sp!.id]);
+      for (const g of b.data.grants)
+        await c.query(`INSERT INTO space_permissions(space_id, principal, user_id, group_name, role) VALUES ($1, $2, $3, $4, $5)`, [
+          sp!.id,
+          g.principal,
+          g.principal === "user" ? g.userId : null,
+          g.principal === "group" ? g.group.toLowerCase() : null,
+          g.role,
+        ]);
+    });
+    return { ok: true };
+  });
+
+  // Pickers for the permissions editor: only people who can administer some space may list users and groups.
+  const mayManage = async (u: SessionUser) =>
+    u.is_admin || !!(await one(`SELECT 1 FROM space_permissions sp WHERE sp.role = 'admin' AND (sp.user_id = $1 OR sp.group_name = ANY($2::text[]))`, [u.id, u.groups ?? []]));
+
+  app.get("/api/users/search", { preHandler: requireUser }, async (req, reply) => {
+    if (!(await mayManage(user(req)))) return bad(reply, "administrators only", 403);
+    const term = String((req.query as { q?: string }).q ?? "").trim();
+    if (!term) return [];
+    return q(
+      `SELECT id, username, display_name FROM users WHERE NOT disabled AND (username ILIKE '%' || $1 || '%' OR display_name ILIKE '%' || $1 || '%') ORDER BY display_name LIMIT 10`,
+      [term],
+    );
+  });
+
+  app.get("/api/groups", { preHandler: requireUser }, async (req, reply) => {
+    if (!(await mayManage(user(req)))) return bad(reply, "administrators only", 403);
+    return (await q(`SELECT DISTINCT g AS name FROM users, unnest(groups) AS g ORDER BY g`)).map((r) => r.name);
+  });
+
   // ---- spaces -------------------------------------------------------------------------
-  app.get("/api/spaces", { preHandler: requireUser }, async () =>
-    q(`SELECT s.id, s.key, s.name, s.description, s.color, s.home_page_id,
+  app.get("/api/spaces", { preHandler: requireUser }, async (req) =>
+    q(
+      `SELECT * FROM (SELECT s.id, s.key, s.name, s.description, s.color, s.home_page_id,
               (SELECT count(*)::int FROM pages p WHERE p.space_id = s.id) AS page_count,
-              (SELECT max(updated_at) FROM pages p WHERE p.space_id = s.id) AS updated_at
-         FROM spaces s ORDER BY s.name`),
+              (SELECT max(updated_at) FROM pages p WHERE p.space_id = s.id) AS updated_at,
+              ${roleSql("s")} AS my_role
+         FROM spaces s) x WHERE my_role IS NOT NULL ORDER BY name`,
+      rbacParams(user(req)),
+    ),
   );
 
   app.post("/api/spaces", { preHandler: requireUser }, async (req, reply) => {
@@ -162,6 +241,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
       b.data.color,
       user(req).id,
     ]);
+    // New spaces start open to every signed-in user as editors; the creator administers the space.
+    await q(`INSERT INTO space_permissions(space_id, principal, role) VALUES ($1, 'authenticated', 'editor')`, [s.id]);
+    await q(`INSERT INTO space_permissions(space_id, principal, user_id, role) VALUES ($1, 'user', $2, 'admin')`, [s.id, user(req).id]);
     const home = await createPage(
       { spaceId: s.id, parentId: null, title: b.data.name, bodyMd: `Welcome to **${b.data.name}**.\n\n${b.data.description}` },
       user(req).id,
@@ -172,8 +254,11 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
 
   app.get("/api/spaces/:key", { preHandler: requireUser }, async (req, reply) => {
     const { key } = req.params as { key: string };
-    const s = await one(`SELECT id, key, name, description, color, home_page_id FROM spaces WHERE key = $1`, [key]);
-    if (!s) return bad(reply, "space not found", 404);
+    const s = await one(`SELECT id, key, name, description, color, home_page_id, ${roleSql("s")} AS my_role FROM spaces s WHERE key = $4`, [
+      ...rbacParams(user(req)),
+      key,
+    ]);
+    if (!s || !s.my_role) return bad(reply, "space not found", 404);
     return { ...s, tree: await pageTree(s.id) };
   });
 
@@ -184,11 +269,15 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
       .partial()
       .safeParse(req.body);
     if (!b.success) return bad(reply, "invalid space");
-    const r = await one(
-      `UPDATE spaces SET name = coalesce($2, name), description = coalesce($3, description), color = coalesce($4, color) WHERE key = $1 RETURNING key`,
-      [key, b.data.name ?? null, b.data.description ?? null, b.data.color ?? null],
-    );
-    return r ? { ok: true } : bad(reply, "space not found", 404);
+    const sp = await one(`SELECT id FROM spaces WHERE key = $1`, [key]);
+    if (!(await needRole(reply, user(req), sp?.id ?? null, "admin", "space"))) return;
+    await q(`UPDATE spaces SET name = coalesce($2, name), description = coalesce($3, description), color = coalesce($4, color) WHERE key = $1`, [
+      key,
+      b.data.name ?? null,
+      b.data.description ?? null,
+      b.data.color ?? null,
+    ]);
+    return { ok: true };
   });
 
   // Deletes the space, all of its pages (with their history) and the attachments uploaded to those pages.
@@ -221,6 +310,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
       [id],
     );
     if (!p) return bad(reply, "page not found", 404);
+    const myRole = await needRole(reply, user(req), p.space_id, "viewer");
+    if (!myRole) return;
     const ancestors = await q(
       `WITH RECURSIVE a(id, parent_id, title, depth) AS (
          SELECT id, parent_id, title, 0 FROM pages WHERE id = $1
@@ -237,13 +328,13 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
         [uid, id],
       );
     const starred = !!(await one(`SELECT 1 FROM page_stars WHERE user_id = $1 AND page_id = $2`, [uid, id]));
-    return { ...p, ancestors, children, starred };
+    return { ...p, ancestors, children, starred, my_role: myRole };
   });
 
   // ---- stars / recently viewed (per user) ---------------------------------------------
   app.put("/api/pages/:id/star", { preHandler: requireUser }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
-    if (!(await one(`SELECT 1 FROM pages WHERE id = $1`, [id]))) return bad(reply, "page not found", 404);
+    if (!(await needRole(reply, user(req), await spaceOfPage(id), "viewer"))) return;
     await q(`INSERT INTO page_stars(user_id, page_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [user(req).id, id]);
     return { starred: true };
   });
@@ -257,8 +348,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     q(
       `SELECT p.id, p.title, s.key AS space_key, s.name AS space_name, s.color AS space_color
          FROM page_stars st JOIN pages p ON p.id = st.page_id JOIN spaces s ON s.id = p.space_id
-        WHERE st.user_id = $1 ORDER BY lower(p.title)`,
-      [user(req).id],
+        WHERE st.user_id = $1 AND ${roleSql("s")} IS NOT NULL ORDER BY lower(p.title)`,
+      rbacParams(user(req)),
     ),
   );
 
@@ -266,8 +357,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     q(
       `SELECT p.id, p.title, s.key AS space_key, s.name AS space_name, s.color AS space_color, v.viewed_at
          FROM page_views v JOIN pages p ON p.id = v.page_id JOIN spaces s ON s.id = p.space_id
-        WHERE v.user_id = $1 ORDER BY v.viewed_at DESC LIMIT 10`,
-      [user(req).id],
+        WHERE v.user_id = $1 AND ${roleSql("s")} IS NOT NULL ORDER BY v.viewed_at DESC LIMIT 10`,
+      rbacParams(user(req)),
     ),
   );
 
@@ -275,6 +366,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     const id = Number((req.params as { id: string }).id);
     const b = z.object({ title: z.string().trim().min(1).max(255), includeChildren: z.boolean().default(false) }).safeParse(req.body);
     if (!b.success) return bad(reply, "title required");
+    if (!(await needRole(reply, user(req), await spaceOfPage(id), "editor"))) return;
     const newId = await copyPage(id, b.data.title, b.data.includeChildren, user(req).id);
     return newId ? { id: newId } : bad(reply, "page not found", 404);
   });
@@ -285,7 +377,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
       .safeParse(req.body);
     if (!b.success) return bad(reply, "space and title required");
     const s = await one(`SELECT id FROM spaces WHERE key = $1`, [b.data.space]);
-    if (!s) return bad(reply, "space not found", 404);
+    if (!(await needRole(reply, user(req), s?.id ?? null, "editor", "space"))) return;
     if (b.data.parentId && !(await one(`SELECT 1 FROM pages WHERE id = $1 AND space_id = $2`, [b.data.parentId, s.id])))
       return bad(reply, "parent page not in this space");
     const id = await createPage({ spaceId: s.id, parentId: b.data.parentId, title: b.data.title, bodyMd: "" }, user(req).id);
@@ -304,6 +396,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
       })
       .safeParse(req.body);
     if (!b.success) return bad(reply, "invalid page");
+    if (!(await needRole(reply, user(req), await spaceOfPage(id), "editor"))) return;
     try {
       return await updatePage(id, b.data, user(req).id);
     } catch (e) {
@@ -317,6 +410,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     const id = Number((req.params as { id: string }).id);
     const p = await one(`SELECT p.id, s.home_page_id FROM pages p JOIN spaces s ON s.id = p.space_id WHERE p.id = $1`, [id]);
     if (!p) return bad(reply, "page not found", 404);
+    if (!(await needRole(reply, user(req), await spaceOfPage(id), "editor"))) return;
     if (p.home_page_id === id) return bad(reply, "the space home page cannot be deleted");
     await q(`DELETE FROM pages WHERE id = $1`, [id]);
     return { ok: true };
@@ -326,9 +420,12 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     const id = Number((req.params as { id: string }).id);
     const b = z.object({ parentId: z.number().int().nullable(), position: z.number().int().min(0) }).safeParse(req.body);
     if (!b.success) return bad(reply, "parentId and position required");
+    if (!(await needRole(reply, user(req), await spaceOfPage(id), "editor"))) return;
     return tx(async (c) => {
       const p = (await c.query(`SELECT space_id FROM pages WHERE id = $1`, [id])).rows[0];
       if (!p) return bad(reply, "page not found", 404);
+      if (b.data.parentId !== null && !(await c.query(`SELECT 1 FROM pages WHERE id = $1 AND space_id = $2`, [b.data.parentId, p.space_id])).rowCount)
+        return bad(reply, "parent page not in this space");
       if (b.data.parentId !== null) {
         const cyc = await c.query(
           `WITH RECURSIVE a(id, parent_id) AS (SELECT id, parent_id FROM pages WHERE id = $1
@@ -352,16 +449,19 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     });
   });
 
-  app.get("/api/pages/:id/versions", { preHandler: requireUser }, async (req) =>
-    q(
+  app.get("/api/pages/:id/versions", { preHandler: requireUser }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    if (!(await needRole(reply, user(req), await spaceOfPage(id), "viewer"))) return;
+    return q(
       `SELECT v.version, v.title, v.created_at, u.display_name AS updated_by
          FROM page_versions v LEFT JOIN users u ON u.id = v.updated_by WHERE v.page_id = $1 ORDER BY v.version DESC`,
-      [Number((req.params as { id: string }).id)],
-    ),
-  );
+      [id],
+    );
+  });
 
   app.get("/api/pages/:id/versions/:v", { preHandler: requireUser }, async (req, reply) => {
     const { id, v } = req.params as { id: string; v: string };
+    if (!(await needRole(reply, user(req), await spaceOfPage(Number(id)), "viewer"))) return;
     const r = await one(
       `SELECT v.version, v.title, v.body, v.body_md, v.created_at, u.display_name AS updated_by
          FROM page_versions v LEFT JOIN users u ON u.id = v.updated_by WHERE v.page_id = $1 AND v.version = $2`,
@@ -372,24 +472,29 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
 
   // ---- search / recent ----------------------------------------------------------------
   app.get("/api/search", { preHandler: requireUser }, async (req) => {
+    const who = rbacParams(user(req));
     const term = String((req.query as { q?: string }).q ?? "").trim();
     if (!term) return [];
     return q(
       `SELECT p.id, p.title, s.key AS space_key, s.name AS space_name, p.updated_at,
-              ts_headline('english', p.body_text, websearch_to_tsquery('english', $1),
+              ts_headline('english', p.body_text, websearch_to_tsquery('english', $4),
                           'MaxWords=30, MinWords=10, StartSel=<mark>, StopSel=</mark>') AS snippet
          FROM pages p JOIN spaces s ON s.id = p.space_id
-        WHERE p.search @@ websearch_to_tsquery('english', $1) OR p.title ILIKE '%' || $1 || '%'
-        ORDER BY ts_rank(p.search, websearch_to_tsquery('english', $1)) DESC, p.updated_at DESC
+        WHERE (p.search @@ websearch_to_tsquery('english', $4) OR p.title ILIKE '%' || $4 || '%') AND ${roleSql("s")} IS NOT NULL
+        ORDER BY ts_rank(p.search, websearch_to_tsquery('english', $4)) DESC, p.updated_at DESC
         LIMIT 30`,
-      [term],
+      [...who, term],
     );
   });
 
-  app.get("/api/recent", { preHandler: requireUser }, async () =>
-    q(`SELECT p.id, p.title, s.key AS space_key, s.name AS space_name, s.color AS space_color, p.updated_at, u.display_name AS updated_by
+  app.get("/api/recent", { preHandler: requireUser }, async (req) =>
+    q(
+      `SELECT p.id, p.title, s.key AS space_key, s.name AS space_name, s.color AS space_color, p.updated_at, u.display_name AS updated_by
          FROM pages p JOIN spaces s ON s.id = p.space_id LEFT JOIN users u ON u.id = p.updated_by
-        ORDER BY p.updated_at DESC LIMIT 20`),
+        WHERE ${roleSql("s")} IS NOT NULL
+        ORDER BY p.updated_at DESC LIMIT 20`,
+      rbacParams(user(req)),
+    ),
   );
 
   // ---- attachments --------------------------------------------------------------------
@@ -398,6 +503,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     const file = await req.file();
     if (!file) return bad(reply, "no file");
     const pageId = Number((file.fields.pageId as any)?.value) || null;
+    if (pageId) {
+      if (!(await needRole(reply, user(req), await spaceOfPage(pageId), "editor"))) return;
+    } else if (!user(req).is_admin) return bad(reply, "pageId required (send it before the file in the form)");
     const month = new Date().toISOString().slice(0, 7);
     await fsp.mkdir(path.join(attDir, month), { recursive: true });
     const safe = path.basename(file.filename).replace(/[^\w.\-]+/g, "_").slice(-100) || "file";
@@ -416,8 +524,13 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
   });
 
   app.get("/api/attachments/:id/*", { preHandler: requireUser }, async (req, reply) => {
-    const a = await one(`SELECT filename, mime, path FROM attachments WHERE id = $1`, [Number((req.params as { id: string }).id)]);
+    const a = await one(`SELECT filename, mime, path, page_id, created_by FROM attachments WHERE id = $1`, [Number((req.params as { id: string }).id)]);
     if (!a) return bad(reply, "not found", 404);
+    // Access follows the space of the page the file was uploaded to; a file whose page is gone is for its uploader and administrators.
+    const u = user(req);
+    if (a.page_id) {
+      if (!(await needRole(reply, u, await spaceOfPage(a.page_id), "viewer", "attachment"))) return;
+    } else if (!u.is_admin && a.created_by !== u.id) return bad(reply, "not found", 404);
     const inline = /^image\/(png|jpe?g|gif|webp)$/.test(a.mime);
     reply
       .header("Content-Type", inline ? a.mime : "application/octet-stream")
@@ -429,7 +542,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
 
   // ---- admin --------------------------------------------------------------------------
   app.get("/api/admin/users", { preHandler: requireAdmin }, async () =>
-    q(`SELECT id, username, display_name, email, auth_source, is_admin, disabled, created_at, last_login FROM users ORDER BY username`),
+    q(`SELECT id, username, display_name, email, auth_source, is_admin, disabled, created_at, last_login, groups FROM users ORDER BY username`),
   );
 
   app.post("/api/admin/users", { preHandler: requireAdmin }, async (req, reply) => {
@@ -451,17 +564,104 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     return { id: r.id };
   });
 
+  // The built-in local administrator (created at first start) always keeps site admin.
+  const isBuiltin = (u: { auth_source: string; username: string }) => u.auth_source === "local" && u.username.toLowerCase() === config.bootstrapAdmin.username.toLowerCase();
+
+  // Refuse changes that would leave nobody able to administer the site.
+  const lastAdmin = async (id: number) =>
+    !(await one(`SELECT 1 FROM users WHERE is_admin AND NOT disabled AND id <> $1`, [id]));
+
+  app.get("/api/admin/users/:id", { preHandler: requireAdmin }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const u = await one(
+      `SELECT id, username, display_name, email, auth_source, is_admin, admin_manual, admin_idp, disabled, created_at, last_login, groups FROM users WHERE id = $1`,
+      [id],
+    );
+    if (!u) return bad(reply, "user not found", 404);
+    u.builtin = isBuiltin(u);
+    const [sessions, tokens, spaces] = await Promise.all([
+      q(`SELECT created_at, expires_at FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC`, [id]),
+      q(
+        `SELECT id, name, prefix, scopes, created_at, last_used_at, expires_at, (expires_at IS NOT NULL AND expires_at <= now()) AS expired
+           FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC`,
+        [id],
+      ),
+      // The role this person has in every space, as the permission rules resolve it (null: cannot see it).
+      q(
+        `SELECT * FROM (SELECT s.key, s.name, ${roleSql("s")} AS role FROM spaces s) x ORDER BY (role IS NULL), name`,
+        [u.id, u.groups ?? [], u.is_admin],
+      ),
+    ]);
+    return { ...u, sessions, tokens, spaces };
+  });
+
   app.put("/api/admin/users/:id", { preHandler: requireAdmin }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
-    const b = z.object({ isAdmin: z.boolean(), disabled: z.boolean(), password: z.string().min(5) }).partial().safeParse(req.body);
+    const b = z
+      .object({
+        isAdmin: z.boolean(),
+        disabled: z.boolean(),
+        password: z.string().min(5),
+        displayName: z.string().trim().min(1).max(100),
+        email: z.string().email().or(z.literal("")),
+      })
+      .partial()
+      .safeParse(req.body);
     if (!b.success) return bad(reply, "invalid update");
+    const t = await one(`SELECT username, auth_source, is_admin, admin_idp, disabled FROM users WHERE id = $1`, [id]);
+    if (!t) return bad(reply, "user not found", 404);
+    if (b.data.isAdmin !== undefined && isBuiltin(t)) return bad(reply, "the built-in administrator always keeps site admin");
+    if (b.data.isAdmin === false && t.auth_source !== "local" && t.admin_idp) return bad(reply, "admin comes from an identity provider group: remove the person from that group");
     if (id === user(req).id && (b.data.isAdmin === false || b.data.disabled)) return bad(reply, "you cannot demote or disable yourself");
-    if (b.data.isAdmin !== undefined) await q(`UPDATE users SET is_admin = $2 WHERE id = $1`, [id, b.data.isAdmin]);
+    if (t.is_admin && !t.disabled && (b.data.isAdmin === false || b.data.disabled) && (await lastAdmin(id)))
+      return bad(reply, "this is the last active administrator");
+    if ((b.data.displayName !== undefined || b.data.email !== undefined) && t.auth_source !== "local")
+      return bad(reply, "name and email of single sign-on users come from the identity provider");
+    if (b.data.isAdmin !== undefined) {
+      if (t.auth_source === "local") await q(`UPDATE users SET is_admin = $2 WHERE id = $1`, [id, b.data.isAdmin]);
+      else await q(`UPDATE users SET admin_manual = $2, is_admin = ($2 OR admin_idp) WHERE id = $1`, [id, b.data.isAdmin]);
+    }
+    if (b.data.displayName !== undefined) await q(`UPDATE users SET display_name = $2 WHERE id = $1`, [id, b.data.displayName]);
+    if (b.data.email !== undefined) await q(`UPDATE users SET email = $2 WHERE id = $1`, [id, b.data.email || null]);
     if (b.data.disabled !== undefined) {
       await q(`UPDATE users SET disabled = $2 WHERE id = $1`, [id, b.data.disabled]);
       if (b.data.disabled) await q(`DELETE FROM sessions WHERE user_id = $1`, [id]);
     }
-    if (b.data.password) await q(`UPDATE users SET password_hash = $2 WHERE id = $1 AND auth_source = 'local'`, [id, await hashPassword(b.data.password)]);
+    if (b.data.password) {
+      await q(`UPDATE users SET password_hash = $2 WHERE id = $1 AND auth_source = 'local'`, [id, await hashPassword(b.data.password)]);
+      await q(`DELETE FROM sessions WHERE user_id = $1`, [id]); // a reset signs the person out everywhere
+    }
+    return { ok: true };
+  });
+
+  // Sign a user out everywhere (their API tokens are separate).
+  app.post("/api/admin/users/:id/signout", { preHandler: requireAdmin }, async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const r = await q(`DELETE FROM sessions WHERE user_id = $1 RETURNING 1`, [id]);
+    return { ok: true, sessions: r.length };
+  });
+
+  app.delete("/api/admin/users/:id/tokens", { preHandler: requireAdmin }, async (req) => {
+    const r = await q(`DELETE FROM api_tokens WHERE user_id = $1 RETURNING 1`, [Number((req.params as { id: string }).id)]);
+    return { ok: true, tokens: r.length };
+  });
+
+  app.delete("/api/admin/users/:id/tokens/:tid", { preHandler: requireAdmin }, async (req, reply) => {
+    const { id, tid } = req.params as { id: string; tid: string };
+    const r = await q(`DELETE FROM api_tokens WHERE id = $1 AND user_id = $2 RETURNING 1`, [Number(tid), Number(id)]);
+    return r.length ? { ok: true } : bad(reply, "token not found", 404);
+  });
+
+  // Delete a person. Pages, versions and files they created are kept (their author becomes blank); their sessions,
+  // tokens, stars, history and space grants go with them. A single sign-on user who signs in again gets a fresh account.
+  app.delete("/api/admin/users/:id", { preHandler: requireAdmin }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const t = await one(`SELECT username, auth_source, is_admin, disabled FROM users WHERE id = $1`, [id]);
+    if (!t) return bad(reply, "user not found", 404);
+    if (id === user(req).id) return bad(reply, "you cannot delete yourself");
+    if (isBuiltin(t)) return bad(reply, "the built-in administrator cannot be deleted");
+    if (t.is_admin && !t.disabled && (await lastAdmin(id))) return bad(reply, "this is the last active administrator");
+    await q(`DELETE FROM users WHERE id = $1`, [id]);
     return { ok: true };
   });
 

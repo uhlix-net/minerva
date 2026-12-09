@@ -2,6 +2,7 @@ import { RefreshCw, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useSession } from "../App";
 import { api, timeAgo } from "../api";
+import { UserModal } from "./UserModal";
 
 interface User {
   id: number;
@@ -12,6 +13,7 @@ interface User {
   is_admin: boolean;
   disabled: boolean;
   last_login: string | null;
+  groups?: string[];
 }
 interface Mod {
   id: string;
@@ -38,6 +40,8 @@ export function Users() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ username: "", displayName: "", email: "", password: "", isAdmin: false });
   const [err, setErr] = useState("");
+  const [filter, setFilter] = useState("");
+  const [open, setOpen] = useState<number | null>(null);
   const load = useCallback(() => {
     api.get<User[]>("/api/admin/users").then(setUsers);
   }, []);
@@ -65,7 +69,8 @@ export function Users() {
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginBottom: 12 }}>
+        <input className="input" style={{ maxWidth: 280, marginRight: "auto" }} placeholder="Filter by name, username, email or group" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <button className="btn primary" onClick={() => setAdding(!adding)}>
           <UserPlus size={16} /> Add local user
         </button>
@@ -100,6 +105,7 @@ export function Users() {
           <tr>
             <th>User</th>
             <th>Source</th>
+            <th>Groups</th>
             <th>Last sign-in</th>
             <th>Admin</th>
             <th>Status</th>
@@ -107,7 +113,7 @@ export function Users() {
           </tr>
         </thead>
         <tbody>
-          {users.map((u) => (
+          {users.filter((u) => !filter.trim() || [u.username, u.display_name, u.email ?? "", ...(u.groups ?? [])].some((v) => v.toLowerCase().includes(filter.trim().toLowerCase()))).map((u) => (
             <tr key={u.id}>
               <td>
                 <strong>{u.display_name}</strong>
@@ -119,9 +125,12 @@ export function Users() {
               <td>
                 <span className="lozenge">{u.auth_source}</span>
               </td>
+              <td className="muted" style={{ maxWidth: 260, fontSize: "0.85em" }} title={(u.groups ?? []).join("\n")}>
+                {u.groups?.length ? (u.groups.length > 3 ? `${u.groups.slice(0, 3).join(", ")} +${u.groups.length - 3}` : u.groups.join(", ")) : "-"}
+              </td>
               <td className="muted">{u.last_login ? timeAgo(u.last_login) : "never"}</td>
               <td>
-                <input type="checkbox" checked={u.is_admin} disabled={u.id === me?.id || u.auth_source !== "local"} title={u.auth_source !== "local" ? "Set by identity provider groups" : ""} onChange={(e) => update(u, { isAdmin: e.target.checked })} />
+                <input type="checkbox" checked={u.is_admin} disabled title="Change in Manage" readOnly />
               </td>
               <td>{u.disabled ? <span className="lozenge fail">disabled</span> : <span className="lozenge ok">active</span>}</td>
               <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
@@ -141,11 +150,15 @@ export function Users() {
                     {u.disabled ? "Enable" : "Disable"}
                   </button>
                 )}
+                <button className="btn" onClick={() => setOpen(u.id)}>
+                  Manage
+                </button>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {open !== null && <UserModal id={open} onClose={() => setOpen(null)} onChanged={load} />}
     </>
   );
 }

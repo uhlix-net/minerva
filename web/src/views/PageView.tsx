@@ -1,10 +1,11 @@
-import { Check, ChevronRight, Clock, Copy, FileText, History, Link2, Maximize2, Minimize2, MoreHorizontal, Pencil, Printer, RotateCcw, Star, Trash2, X } from "lucide-react";
+import { Check, ChevronRight, Clock, Copy, FileText, History, Link2, Maximize2, Minimize2, MoreHorizontal, Pencil, Printer, RotateCcw, Shield, Star, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, pageUrl, timeAgo, type Page } from "../api";
 import { DocView } from "../editor/Doc";
 import { usePrefs } from "../prefs";
 import { CopyPageModal } from "./CopyPageModal";
+import { PermissionsModal } from "./PermissionsModal";
 import { initials } from "./Layout";
 
 interface Version {
@@ -57,6 +58,7 @@ export function PageView() {
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [perms, setPerms] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
@@ -128,6 +130,7 @@ export function PageView() {
   if (err) return <div className="dash">{err}</div>;
   if (!page) return null;
   const shown = preview ?? page;
+  const canEdit = page.my_role === "editor" || page.my_role === "admin";
   const wide = prefs.width === "full" || prefs.width === "wide";
 
   return (
@@ -143,9 +146,11 @@ export function PageView() {
               </span>
             ))}
           </nav>
-          <Link className="btn primary" to={`/s/${key}/p/${id}/edit`} title="Edit (E)">
-            <Pencil size={15} /> Edit
-          </Link>
+          {canEdit && (
+            <Link className="btn primary" to={`/s/${key}/p/${id}/edit`} title="Edit (E)">
+              <Pencil size={15} /> Edit
+            </Link>
+          )}
           <button
             className={`btn subtle icon${page.starred ? " starred" : ""}`}
             title={page.starred ? "Unstar" : "Star"}
@@ -179,18 +184,33 @@ export function PageView() {
                 >
                   <History size={16} /> Page history
                 </button>
-                <button
-                  className="item"
-                  onClick={() => {
-                    setMenu(false);
-                    setCopying(true);
-                  }}
-                >
-                  <Copy size={16} /> Copy page
-                </button>
-                <button className="item" style={{ color: "var(--danger)" }} onClick={remove}>
-                  <Trash2 size={16} /> Delete page
-                </button>
+                {canEdit && (
+                  <button
+                    className="item"
+                    onClick={() => {
+                      setMenu(false);
+                      setCopying(true);
+                    }}
+                  >
+                    <Copy size={16} /> Copy page
+                  </button>
+                )}
+                {page.my_role === "admin" && (
+                  <button
+                    className="item"
+                    onClick={() => {
+                      setMenu(false);
+                      setPerms(true);
+                    }}
+                  >
+                    <Shield size={16} /> Space permissions
+                  </button>
+                )}
+                {canEdit && (
+                  <button className="item" style={{ color: "var(--danger)" }} onClick={remove}>
+                    <Trash2 size={16} /> Delete page
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -200,7 +220,7 @@ export function PageView() {
           <div className="banner warn">
             <Clock size={16} />
             <span style={{ flex: 1 }}>You are viewing version {preview.version}. </span>
-            <button className="btn" onClick={restore}>
+            <button className="btn" onClick={restore} hidden={!canEdit}>
               <RotateCcw size={14} /> Restore this version
             </button>
             <button className="btn subtle" onClick={() => setPreview(null)}>
@@ -233,6 +253,7 @@ export function PageView() {
         )}
       </div>
       {copying && <CopyPageModal page={page} onClose={() => setCopying(false)} />}
+      {perms && <PermissionsModal space={{ id: page.space_id, key: page.space_key, name: page.space_name, description: "", color: "", home_page_id: null }} onClose={() => setPerms(false)} />}
       {history && <HistoryDrawer page={page} onClose={() => setHistory(false)} onPreview={showVersion} />}
     </div>
   );

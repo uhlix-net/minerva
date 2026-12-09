@@ -33,6 +33,8 @@ single sign-on. Runs on Kubernetes from one container plus PostgreSQL.
   values saved there are stored in the database and override the Helm values / environment.
 - **Help → User Guide** shows every markdown option and page element, with the markdown next to
   the rendered result.
+- **Permissions**: per-space roles (Viewer, Editor, Space admin) for people, SSO/LDAP groups or everyone signed in; spaces you have no
+  role in are invisible (lists, search, Recent) and API tokens never exceed their owner's role.
 - **API tokens**: create personal access tokens (Preferences) with `read`, `write` and `spaces` scopes and an expiry, and use
   `Authorization: Bearer ...` to read and edit pages and create spaces from scripts. Help → User Guide → API has the curl examples.
 - **Modules**: auth providers, environment checks and features are modules; third-party modules load
@@ -60,7 +62,7 @@ The screenshots use made-up demo content.
 kubectl create namespace minerva
 kubectl -n minerva create secret tls minerva-tls --cert=tls.crt --key=tls.key
 # chart: minerva-<version>.tgz from https://github.com/uhlix-net/minerva/releases
-helm install minerva https://github.com/uhlix-net/minerva/releases/download/v0.3.3/minerva-0.3.3.tgz \
+helm install minerva https://github.com/uhlix-net/minerva/releases/download/v0.4.0/minerva-0.4.0.tgz \
   --namespace minerva \
   --set baseUrl=https://wiki.example.com \
   --set ingress.tls.secretName=minerva-tls

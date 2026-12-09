@@ -131,6 +131,7 @@ export function Sidebar({ spaceKey, collapsed }: { spaceKey: string; collapsed: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [space, current]);
 
+  const canEdit = space?.my_role === "editor" || space?.my_role === "admin";
   const addChild = async (parentId: number) => {
     const title = window.prompt("Title of the new page");
     if (!title) return;
@@ -159,7 +160,7 @@ export function Sidebar({ spaceKey, collapsed }: { spaceKey: string; collapsed: 
           <li key={n.id}>
             <div
               className={`tree-row${n.id === current ? " active" : ""}${over === n.id ? " drop-into" : ""}`}
-              draggable={n.id !== space?.home_page_id}
+              draggable={canEdit && n.id !== space?.home_page_id}
               onDragStart={() => setDrag(n.id)}
               onDragEnd={() => {
                 setDrag(null);
@@ -194,7 +195,7 @@ export function Sidebar({ spaceKey, collapsed }: { spaceKey: string; collapsed: 
               <Link to={pageUrl(spaceKey, n.id)} title={n.title}>
                 {n.title}
               </Link>
-              <button className="twisty add" title="Add child page" aria-label="Add child page" onClick={() => addChild(n.id)}>
+              <button className="twisty add" title="Add child page" aria-label="Add child page" hidden={!canEdit} onClick={() => addChild(n.id)}>
                 <Plus size={14} />
               </button>
             </div>

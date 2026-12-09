@@ -21,9 +21,9 @@ Minerva is a modular, self-hosted wiki and knowledge base, in the style of Confl
 
 | Tag | Meaning |
 |---|---|
-| `0.3.3`, `0.3.2`, ... | Release versions (recommended) |
+| `0.4.0`, `0.3.3`, ... | Release versions (recommended) |
 | `latest` | Most recent release |
-| `0.3.3-rc.1`, ... | Release candidates (testing; `latest` does not move) |
+| `0.4.0-rc.1`, ... | Release candidates (testing; `latest` does not move) |
 
 Images are `linux/amd64`, run as a non-root user (uid 10001) and listen on port **8080**.
 
@@ -39,7 +39,7 @@ docker run -d --name minerva --network minerva -p 8080:8080 \
   -e MINERVA_BASE_URL=http://localhost:8080 \
   -e MINERVA_SESSION_SECRET="$(openssl rand -hex 32)" \
   -e MINERVA_ADMIN_PASSWORD=change-me \
-  -v minerva-data:/data uhlix/minerva:0.3.3
+  -v minerva-data:/data uhlix/minerva:0.4.0
 ```
 
 Open http://localhost:8080 and sign in as `admin`. The admin account is created only when the database has no users.

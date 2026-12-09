@@ -139,5 +139,6 @@ export function PageEdit() {
   }, [id]);
   if (err) return <div className="dash">{err}</div>;
   if (!page) return null;
+  if (page.my_role === "viewer") return <div className="dash">You only have read access to this space.</div>;
   return <Editor key={page.id} page={page} />;
 }
