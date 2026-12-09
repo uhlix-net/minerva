@@ -2,81 +2,50 @@
 
 All notable changes to Minerva. Versions follow [semantic versioning](https://semver.org/).
 
-## 0.4.0-rc.6 (2026-12-09)
-
-### Changed
-- Site admin can be granted or removed by hand for **single sign-on users** too (Settings > Users > Manage). A grant made
-  here survives sign-ins; admin that comes from an identity-provider group is shown as such and is removed by taking the
-  person out of that group. (Migration 5 adds `admin_manual` / `admin_idp`.)
-- The **built-in local administrator** can no longer lose site admin or be deleted. The Admin column in the user list is
-  now read-only; use Manage.
-
-## 0.4.0-rc.5 (2026-12-09)
+## 0.4.0 (2026-12-09)
 
 ### Added
-- **User management** (site admins): Settings > Users gains a filter box and a **Manage** panel per person: edit a local
-  user's name and email, reset password, disable/enable, make or remove admin, see groups and the effective role in every
-  space, sign out everywhere, list and revoke API tokens (one or all), and **delete the user** (their pages and files stay,
-  with no author). Resetting a password now signs the user out everywhere.
-- Safety rails: the last active site admin cannot be demoted, disabled or deleted; you cannot delete yourself. These
-  actions are session-only (not available to API tokens).
-
-## 0.4.0-rc.4 (2026-12-09)
-
-### Added
-- **Help > Permissions** tab: how space roles work, a role table, how to change access, common setups, groups, API
-  tokens and what to check when a space, page or button is missing. (Replaces the short roles section on the About tab.)
-
-## 0.4.0-rc.3 (2026-12-09)
-
-### Added
-- **Role-based access control (space permissions).** Every space has a list of who may use it, with three roles:
-  **Viewer** (read pages and history, search, star), **Editor** (plus create, edit, move, copy, delete pages and upload
-  files) and **Space admin** (plus change the space's permissions, name and colour). Site administrators have full
-  access to every space and remain the only ones who can delete a space.
+- **Role-based access control.** Every space has a permissions list with three roles: **Viewer** (read pages and
+  history, search, star), **Editor** (plus create, edit, move, copy, delete pages and upload files) and **Space admin**
+  (plus change the space's permissions, name and colour). Site administrators have full access everywhere and remain
+  the only ones who can delete a space.
 - Roles can be granted to **a person**, to **a directory / single sign-on group** (the groups your OpenID Connect or LDAP
-  provider reports at each sign-in; an LDAP group may be named by its CN or full DN) or to **everyone signed in**.
-  A person gets the highest role of every row that applies to them.
-- **Permissions dialog**: the shield button on a space card (Spaces page) or *Space permissions* in a page's `…` menu,
-  for space administrators. Settings > Users shows each person's groups.
-- A space a person has no role in is invisible to them: left out of the space list, search, Recent and Starred, and its
-  pages, history and attachments answer 404. Viewers no longer see Edit, Copy, Delete, add-page or drag-and-drop.
-- New spaces start open to everyone signed in as editors, and the creator is the space admin.
-- **API tokens follow roles**: a token's access is its scope and its owner's role (a viewer's write token cannot edit).
-  Changing space permissions, and listing users or groups, is not available to tokens.
-
-### Changed
-- Upgrading keeps today's behaviour: every existing space is editable by everyone signed in, and its creator becomes
-  its space admin. Restrict a space by editing its permissions. Only space admins can now rename or recolour a space.
-- Uploading an attachment now requires the page it belongs to (`pageId`) and the editor role in that space.
-- Moving a page under a parent in a different space is rejected.
-- New database migration (`space_permissions`, `users.groups`); it runs automatically at start.
-
-## 0.4.0-rc.2 (2026-12-09)
-
-### Changed
-- **Help > User Guide > API** redesigned: quick-start steps, scope cards, one card per endpoint (coloured method, path,
-  required scope) and dark code blocks with a **Copy** button.
-
-### Fixed
-- The multi-line curl examples on the API tab lost their line breaks (each ran together on one line).
-
-## 0.4.0-rc.1 (2026-12-09)
-
-### Added
+  provider reports at each sign-in; an LDAP group may be named by its CN or full DN) or to **everyone signed in**. A
+  person gets the highest role of every row that applies to them.
+- **Permissions dialog**: the shield button on a space card or *Space permissions* in a page's `…` menu, for space
+  administrators. A space a person has no role in is invisible to them: left out of the space list, search, Recent and
+  Starred, and its pages, history and attachments answer 404. Viewers don't see Edit, Copy, Delete, add-page or
+  drag-and-drop.
+- New spaces start open to everyone signed in as editors; the creator is the space admin.
+- **User management** for site admins: Settings > Users has a filter box and a **Manage** panel per person: edit a local
+  user's name and email, reset password (signs them out), disable/enable, make or remove site admin, see groups and the
+  effective role in every space, sign out everywhere, list and revoke API tokens, and **delete the user** (their pages
+  and files stay, with no author). The last active site admin cannot be demoted, disabled or deleted, and you cannot
+  delete yourself.
+- Site admin can be granted by hand to **single sign-on users** as well; a grant made in Manage survives sign-ins, while
+  admin that comes from an identity-provider group is removed by taking the person out of that group. The **built-in
+  local administrator** always keeps site admin and cannot be deleted.
 - **API tokens** (personal access tokens) for scripts and automation: create them under **Preferences > API tokens**
   with a name, scopes and an expiry (30 days, 90 days, 1 year or never). The token is shown once; only a hash is
   stored. Revoke one at any time; disabling a user disables their tokens.
 - **Scopes**: `read` (all GET requests), `write` (read, plus create/edit/move/copy/delete pages, attachments, stars,
-  edit a space) and `spaces` (read, plus create spaces). A token has its owner's access, never more, and can
-  never use the administration endpoints, delete a space, change a password or preferences, or manage tokens.
+  edit a space) and `spaces` (read, plus create spaces). A token has its owner's access, never more (scope and the
+  owner's role in each space both apply), and can never use the administration endpoints, delete a space, change a
+  password or preferences, manage tokens, change permissions or list users and groups.
 - **Bearer authentication**: `Authorization: Bearer mnv_...` on every `/api/` call. No login and no `X-Minerva`
   header are needed; a request with a token never falls back to the browser session (a bad or expired token is a 401).
-- **Help > User Guide** now has two tabs, **Markdown** (the existing guide) and **API** (authentication, scopes,
-  and curl examples for spaces, pages, search, history and attachments, with the version-conflict rule for edits).
+- **Help** has a new **Permissions** tab and **User Guide** now has two tabs, **Markdown** and **API** (quick start,
+  scopes, one card per endpoint, copyable curl examples, the version-conflict rule for edits).
 
 ### Changed
-- New database migration (`api_tokens`); it runs automatically at start.
+- Upgrading keeps today's behaviour: every existing space stays editable by everyone signed in, and its creator
+  becomes its space admin. Restrict a space by editing its permissions. Only space admins can now rename or recolour a
+  space.
+- Uploading an attachment now requires the page it belongs to (`pageId`) and the editor role in that space.
+- Moving a page under a parent in a different space is rejected.
+- Settings > Users: the Admin column is read-only; use Manage.
+- Three database migrations run automatically at start: `api_tokens`; `space_permissions` and `users.groups`;
+  `users.admin_manual` / `users.admin_idp`.
 
 ## 0.3.3 (2026-11-30)
 
