@@ -218,7 +218,7 @@ const SECTIONS: { id: string; title: string; body: ReactNode }[] = [
   },
 ];
 
-function UserGuide() {
+function MarkdownGuide() {
   return (
     <>
       <p className="muted" style={{ marginTop: 0 }}>
@@ -238,6 +238,154 @@ function UserGuide() {
           {s.body}
         </section>
       ))}
+    </>
+  );
+}
+
+/** A copyable-looking code sample. */
+function Code({ children }: { children: string }) {
+  return (
+    <pre className="help-src" style={{ whiteSpace: "pre-wrap", overflowX: "auto" }}>
+      {children}
+    </pre>
+  );
+}
+
+function ApiGuide() {
+  const base = window.location.origin;
+  return (
+    <>
+      <p>
+        Everything the web app does is available over a JSON API, so scripts and automation can read and write pages and create spaces. Create a token under{" "}
+        <Link to="/preferences">Preferences &gt; API tokens</Link>, send it with every request, and the call runs as you.
+      </p>
+
+      <section className="help-section">
+        <h2>Authentication</h2>
+        <p>
+          Send the token in the <code>Authorization</code> header. No <code>X-Minerva</code> header and no login are needed. A wrong, revoked or expired token
+          returns <code>401</code>; a request that carries a token never falls back to a browser session.
+        </p>
+        <Code>{`curl -H "Authorization: Bearer mnv_YOUR_TOKEN" ${base}/api/me`}</Code>
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Scope</th>
+              <th>Allows</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>read</td>
+              <td>All GET requests: spaces, pages, page history, search, attachments</td>
+            </tr>
+            <tr>
+              <td>write</td>
+              <td>Everything in read, plus create, edit, move, copy and delete pages, upload attachments, edit a space, star pages</td>
+            </tr>
+            <tr>
+              <td>spaces</td>
+              <td>Everything in read, plus create spaces (<code>POST /api/spaces</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          A token has its owner's access, never more. It can never use the administration endpoints (<code>/api/admin/…</code>, deleting a space), change a
+          password or preferences, or manage tokens. Disabling the user disables their tokens. Token names, last use and expiry are listed on the Preferences
+          page, where you can revoke a token at any time.
+        </p>
+      </section>
+
+      <section className="help-section">
+        <h2>Spaces</h2>
+        <Code>{`# list spaces
+curl -H "Authorization: Bearer $TOKEN" ${base}/api/spaces
+
+# create a space (scope: spaces). Key: 2-16 capitals/digits starting with a letter.
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"key":"OPS","name":"Operations","description":"Runbooks","color":"#7a1838"}' \
+  ${base}/api/spaces
+# -> {"key":"OPS","homePageId":123}
+
+# a space with its page tree (GET /api/spaces/OPS)`}</Code>
+      </section>
+
+      <section className="help-section">
+        <h2>Pages</h2>
+        <p>
+          A page is created empty and then filled in with an update. <strong>The update must send the page's current <code>version</code></strong>: if someone
+          saved it since, the call returns <code>409</code>, so read the page again and retry. Page text is markdown (<code>bodyMd</code>, with the elements in
+          the Markdown tab); send <code>"body": null</code>.
+        </p>
+        <Code>{`# create a page under a parent (parentId null = top level of the space); returns {"id": 456}
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"space":"OPS","parentId":123,"title":"Backups"}' ${base}/api/pages
+
+# read it (title, body_md, version, children, ancestors)
+curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456
+
+# update it: title, bodyMd and the version you read (returns the new version)
+curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"title":"Backups","body":null,"bodyMd":"# Backups\n\nNightly at 02:00.","version":1}' ${base}/api/pages/456
+
+# move: new parent and position
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"parentId":123,"position":0}' ${base}/api/pages/456/move
+
+# copy, with its children
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"title":"Backups (copy)","includeChildren":true}' ${base}/api/pages/456/copy
+
+# delete (the space home page cannot be deleted)
+curl -X DELETE -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456`}</Code>
+      </section>
+
+      <section className="help-section">
+        <h2>Search, history and attachments</h2>
+        <Code>{`# full-text search
+curl -H "Authorization: Bearer $TOKEN" "${base}/api/search?q=backup"
+
+# page history: list versions, then one version
+curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456/versions
+curl -H "Authorization: Bearer $TOKEN" ${base}/api/pages/456/versions/2
+
+# upload an image or file (scope: write); send pageId before file; the result has the URL to use in markdown
+curl -X POST -H "Authorization: Bearer $TOKEN" -F "pageId=456" -F "file=@diagram.png" ${base}/api/attachments`}</Code>
+      </section>
+
+      <section className="help-section">
+        <h2>Errors</h2>
+        <p>
+          Errors are JSON, <code>{`{"error": "message"}`}</code>, with the usual status: <code>400</code> invalid input, <code>401</code> missing, invalid or
+          expired token, <code>403</code> the token's scopes (or the endpoint) do not allow it, <code>404</code> not found, <code>409</code> conflict (an
+          existing space key, or a page saved by someone else first).
+        </p>
+      </section>
+    </>
+  );
+}
+
+/** User Guide: two tabs (?guide=markdown | api). */
+function UserGuide() {
+  const [params, setParams] = useSearchParams();
+  const guide = params.get("guide") === "api" ? "api" : "markdown";
+  const pick = (g: string) => {
+    const next = new URLSearchParams(params);
+    if (g === "markdown") next.delete("guide");
+    else next.set("guide", g);
+    setParams(next);
+  };
+  return (
+    <>
+      <div className="tabs">
+        <button className={guide === "markdown" ? "on" : ""} onClick={() => pick("markdown")}>
+          Markdown
+        </button>
+        <button className={guide === "api" ? "on" : ""} onClick={() => pick("api")}>
+          API
+        </button>
+      </div>
+      {guide === "api" ? <ApiGuide /> : <MarkdownGuide />}
     </>
   );
 }
@@ -278,7 +426,7 @@ function About() {
         </li>
       </ul>
       <p>
-        New to writing pages? The <Link to="/help?tab=guide">User Guide</Link> tab shows all the markdown options and page elements.
+        New to writing pages? The <Link to="/help?tab=guide">User Guide</Link> tab shows all the markdown options and page elements; its <Link to="/help?tab=guide&guide=api">API</Link> tab explains how scripts can use Minerva with an API token.
       </p>
     </>
   );

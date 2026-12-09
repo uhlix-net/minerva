@@ -4,7 +4,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { createSession, destroySession, hashPassword, requireAdmin, requireUser, upsertExternalUser, type SessionUser } from "./auth.js";
+import { createSession, destroySession, hashPassword, hashToken, newToken, requireAdmin, requireUser, TOKEN_SCOPES, upsertExternalUser, type SessionUser } from "./auth.js";
 import { config } from "./config.js";
 import { one, q, tx } from "./db.js";
 import { AUTH_KINDS, authSettingsView, resetAuthSettings, saveAuthSettings, type AuthKind } from "./auth-settings.js";
@@ -98,6 +98,42 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     if (!local || !(await local.authenticate(u.username, b.data.current))) return bad(reply, "current password is wrong", 403);
     await q(`UPDATE users SET password_hash = $2 WHERE id = $1`, [u.id, await hashPassword(b.data.next)]);
     return { ok: true };
+  });
+
+  // ---- API tokens (personal access tokens; managed from a signed-in session only) --------
+  app.get("/api/me/tokens", { preHandler: requireUser }, async (req) =>
+    q(
+      `SELECT id, name, prefix, scopes, created_at, last_used_at, expires_at, (expires_at IS NOT NULL AND expires_at <= now()) AS expired
+         FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC`,
+      [user(req).id],
+    ),
+  );
+
+  app.post("/api/me/tokens", { preHandler: requireUser }, async (req, reply) => {
+    const b = z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        scopes: z.array(z.enum(TOKEN_SCOPES)).min(1),
+        expiresInDays: z.number().int().min(1).max(3650).nullable().default(null),
+      })
+      .safeParse(req.body);
+    if (!b.success) return bad(reply, "name and at least one scope (read, write, spaces) required");
+    const uid = user(req).id;
+    if ((await one(`SELECT count(*)::int AS n FROM api_tokens WHERE user_id = $1`, [uid])).n >= 25) return bad(reply, "at most 25 tokens per user");
+    const token = newToken();
+    const expires = b.data.expiresInDays ? new Date(Date.now() + b.data.expiresInDays * 86400_000) : null;
+    const t = await one(
+      `INSERT INTO api_tokens(user_id, name, prefix, token_hash, scopes, expires_at) VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, name, prefix, scopes, created_at, last_used_at, expires_at`,
+      [uid, b.data.name, token.slice(0, 12), hashToken(token), [...new Set(b.data.scopes)], expires],
+    );
+    return { ...t, token }; // the only time the token itself is shown
+  });
+
+  app.delete("/api/me/tokens/:id", { preHandler: requireUser }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const r = await q(`DELETE FROM api_tokens WHERE id = $1 AND user_id = $2 RETURNING id`, [id, user(req).id]);
+    return r.length ? { ok: true } : bad(reply, "token not found", 404);
   });
 
   // ---- spaces -------------------------------------------------------------------------
