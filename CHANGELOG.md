@@ -2,6 +2,16 @@
 
 All notable changes to Minerva. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.4.0-rc.5 (2026-12-09)
+
+### Added
+- **User management** (site admins): Settings > Users gains a filter box and a **Manage** panel per person: edit a local
+  user's name and email, reset password, disable/enable, make or remove admin, see groups and the effective role in every
+  space, sign out everywhere, list and revoke API tokens (one or all), and **delete the user** (their pages and files stay,
+  with no author). Resetting a password now signs the user out everywhere.
+- Safety rails: the last active site admin cannot be demoted, disabled or deleted; you cannot delete yourself. These
+  actions are session-only (not available to API tokens).
+
 ## 0.4.0-rc.4 (2026-12-09)
 
 ### Added

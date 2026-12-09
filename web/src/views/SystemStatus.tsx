@@ -2,6 +2,7 @@ import { RefreshCw, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useSession } from "../App";
 import { api, timeAgo } from "../api";
+import { UserModal } from "./UserModal";
 
 interface User {
   id: number;
@@ -39,6 +40,8 @@ export function Users() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ username: "", displayName: "", email: "", password: "", isAdmin: false });
   const [err, setErr] = useState("");
+  const [filter, setFilter] = useState("");
+  const [open, setOpen] = useState<number | null>(null);
   const load = useCallback(() => {
     api.get<User[]>("/api/admin/users").then(setUsers);
   }, []);
@@ -66,7 +69,8 @@ export function Users() {
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginBottom: 12 }}>
+        <input className="input" style={{ maxWidth: 280, marginRight: "auto" }} placeholder="Filter by name, username, email or group" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <button className="btn primary" onClick={() => setAdding(!adding)}>
           <UserPlus size={16} /> Add local user
         </button>
@@ -109,7 +113,7 @@ export function Users() {
           </tr>
         </thead>
         <tbody>
-          {users.map((u) => (
+          {users.filter((u) => !filter.trim() || [u.username, u.display_name, u.email ?? "", ...(u.groups ?? [])].some((v) => v.toLowerCase().includes(filter.trim().toLowerCase()))).map((u) => (
             <tr key={u.id}>
               <td>
                 <strong>{u.display_name}</strong>
@@ -146,11 +150,15 @@ export function Users() {
                     {u.disabled ? "Enable" : "Disable"}
                   </button>
                 )}
+                <button className="btn" onClick={() => setOpen(u.id)}>
+                  Manage
+                </button>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {open !== null && <UserModal id={open} onClose={() => setOpen(null)} onChanged={load} />}
     </>
   );
 }

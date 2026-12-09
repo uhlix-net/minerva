@@ -654,6 +654,18 @@ function PermissionsHelp() {
         <em>Everyone signed in</em> row and add the people or groups that need it.
       </Callout>
 
+      {me?.is_admin && (
+        <>
+          <h3>Managing people (site admins)</h3>
+          <p>
+            <strong>Settings &gt; Users</strong> lists everyone; filter by name, username, email or group, and press <strong>Manage</strong> for one person. There you
+            can edit a local user's name and email, reset their password (this signs them out), disable or enable them, make or remove a site admin, see their
+            groups and the role they have in every space, sign them out everywhere, revoke some or all of their API tokens, and delete them. Deleting keeps the pages
+            and files they wrote (with no author). A single sign-on user's name, email, groups and admin flag come from the identity provider, and they get a fresh account if
+            they sign in again after deletion; use Disable to block them. The last active site admin cannot be demoted, disabled or deleted.
+          </p>
+        </>
+      )}
       <h3>Common setups</h3>
       <table className="data">
         <thead>

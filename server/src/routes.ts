@@ -564,17 +564,94 @@ export async function registerRoutes(app: FastifyInstance, ctx: ModuleContext) {
     return { id: r.id };
   });
 
+  // Refuse changes that would leave nobody able to administer the site.
+  const lastAdmin = async (id: number) =>
+    !(await one(`SELECT 1 FROM users WHERE is_admin AND NOT disabled AND id <> $1`, [id]));
+
+  app.get("/api/admin/users/:id", { preHandler: requireAdmin }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const u = await one(
+      `SELECT id, username, display_name, email, auth_source, is_admin, disabled, created_at, last_login, groups FROM users WHERE id = $1`,
+      [id],
+    );
+    if (!u) return bad(reply, "user not found", 404);
+    const [sessions, tokens, spaces] = await Promise.all([
+      q(`SELECT created_at, expires_at FROM sessions WHERE user_id = $1 AND expires_at > now() ORDER BY created_at DESC`, [id]),
+      q(
+        `SELECT id, name, prefix, scopes, created_at, last_used_at, expires_at, (expires_at IS NOT NULL AND expires_at <= now()) AS expired
+           FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC`,
+        [id],
+      ),
+      // The role this person has in every space, as the permission rules resolve it (null: cannot see it).
+      q(
+        `SELECT * FROM (SELECT s.key, s.name, ${roleSql("s")} AS role FROM spaces s) x ORDER BY (role IS NULL), name`,
+        [u.id, u.groups ?? [], u.is_admin],
+      ),
+    ]);
+    return { ...u, sessions, tokens, spaces };
+  });
+
   app.put("/api/admin/users/:id", { preHandler: requireAdmin }, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
-    const b = z.object({ isAdmin: z.boolean(), disabled: z.boolean(), password: z.string().min(5) }).partial().safeParse(req.body);
+    const b = z
+      .object({
+        isAdmin: z.boolean(),
+        disabled: z.boolean(),
+        password: z.string().min(5),
+        displayName: z.string().trim().min(1).max(100),
+        email: z.string().email().or(z.literal("")),
+      })
+      .partial()
+      .safeParse(req.body);
     if (!b.success) return bad(reply, "invalid update");
+    const t = await one(`SELECT auth_source, is_admin, disabled FROM users WHERE id = $1`, [id]);
+    if (!t) return bad(reply, "user not found", 404);
     if (id === user(req).id && (b.data.isAdmin === false || b.data.disabled)) return bad(reply, "you cannot demote or disable yourself");
+    if (t.is_admin && !t.disabled && (b.data.isAdmin === false || b.data.disabled) && (await lastAdmin(id)))
+      return bad(reply, "this is the last active administrator");
+    if ((b.data.displayName !== undefined || b.data.email !== undefined) && t.auth_source !== "local")
+      return bad(reply, "name and email of single sign-on users come from the identity provider");
     if (b.data.isAdmin !== undefined) await q(`UPDATE users SET is_admin = $2 WHERE id = $1`, [id, b.data.isAdmin]);
+    if (b.data.displayName !== undefined) await q(`UPDATE users SET display_name = $2 WHERE id = $1`, [id, b.data.displayName]);
+    if (b.data.email !== undefined) await q(`UPDATE users SET email = $2 WHERE id = $1`, [id, b.data.email || null]);
     if (b.data.disabled !== undefined) {
       await q(`UPDATE users SET disabled = $2 WHERE id = $1`, [id, b.data.disabled]);
       if (b.data.disabled) await q(`DELETE FROM sessions WHERE user_id = $1`, [id]);
     }
-    if (b.data.password) await q(`UPDATE users SET password_hash = $2 WHERE id = $1 AND auth_source = 'local'`, [id, await hashPassword(b.data.password)]);
+    if (b.data.password) {
+      await q(`UPDATE users SET password_hash = $2 WHERE id = $1 AND auth_source = 'local'`, [id, await hashPassword(b.data.password)]);
+      await q(`DELETE FROM sessions WHERE user_id = $1`, [id]); // a reset signs the person out everywhere
+    }
+    return { ok: true };
+  });
+
+  // Sign a user out everywhere (their API tokens are separate).
+  app.post("/api/admin/users/:id/signout", { preHandler: requireAdmin }, async (req) => {
+    const id = Number((req.params as { id: string }).id);
+    const r = await q(`DELETE FROM sessions WHERE user_id = $1 RETURNING 1`, [id]);
+    return { ok: true, sessions: r.length };
+  });
+
+  app.delete("/api/admin/users/:id/tokens", { preHandler: requireAdmin }, async (req) => {
+    const r = await q(`DELETE FROM api_tokens WHERE user_id = $1 RETURNING 1`, [Number((req.params as { id: string }).id)]);
+    return { ok: true, tokens: r.length };
+  });
+
+  app.delete("/api/admin/users/:id/tokens/:tid", { preHandler: requireAdmin }, async (req, reply) => {
+    const { id, tid } = req.params as { id: string; tid: string };
+    const r = await q(`DELETE FROM api_tokens WHERE id = $1 AND user_id = $2 RETURNING 1`, [Number(tid), Number(id)]);
+    return r.length ? { ok: true } : bad(reply, "token not found", 404);
+  });
+
+  // Delete a person. Pages, versions and files they created are kept (their author becomes blank); their sessions,
+  // tokens, stars, history and space grants go with them. A single sign-on user who signs in again gets a fresh account.
+  app.delete("/api/admin/users/:id", { preHandler: requireAdmin }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const t = await one(`SELECT is_admin, disabled FROM users WHERE id = $1`, [id]);
+    if (!t) return bad(reply, "user not found", 404);
+    if (id === user(req).id) return bad(reply, "you cannot delete yourself");
+    if (t.is_admin && !t.disabled && (await lastAdmin(id))) return bad(reply, "this is the last active administrator");
+    await q(`DELETE FROM users WHERE id = $1`, [id]);
     return { ok: true };
   });
 
