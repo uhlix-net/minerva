@@ -2,6 +2,23 @@
 
 All notable changes to Minerva. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.4.0-rc.1 (2026-12-09)
+
+### Added
+- **API tokens** (personal access tokens) for scripts and automation: create them under **Preferences > API tokens**
+  with a name, scopes and an expiry (30 days, 90 days, 1 year or never). The token is shown once; only a hash is
+  stored. Revoke one at any time; disabling a user disables their tokens.
+- **Scopes**: `read` (all GET requests), `write` (read, plus create/edit/move/copy/delete pages, attachments, stars,
+  edit a space) and `spaces` (read, plus create spaces). A token has its owner's access, never more, and can
+  never use the administration endpoints, delete a space, change a password or preferences, or manage tokens.
+- **Bearer authentication**: `Authorization: Bearer mnv_...` on every `/api/` call. No login and no `X-Minerva`
+  header are needed; a request with a token never falls back to the browser session (a bad or expired token is a 401).
+- **Help > User Guide** now has two tabs, **Markdown** (the existing guide) and **API** (authentication, scopes,
+  and curl examples for spaces, pages, search, history and attachments, with the version-conflict rule for edits).
+
+### Changed
+- New database migration (`api_tokens`); it runs automatically at start.
+
 ## 0.3.3 (2026-11-30)
 
 ### Added

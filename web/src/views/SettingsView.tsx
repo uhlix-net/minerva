@@ -5,6 +5,7 @@ import { Navigate, useSearchParams } from "react-router";
 import { DENSITIES, THEMES, usePrefs, WIDTHS } from "../prefs";
 import { SystemStatus, Users } from "./SystemStatus";
 import { AuthSettings } from "./AuthSettings";
+import { ApiTokens } from "./ApiTokens";
 
 /** Settings (administrators): Users, Authentication, System Status. Personal preferences are under /preferences. */
 export function SettingsView() {
@@ -123,6 +124,8 @@ export function PreferencesView() {
           <p className="muted">Your password is managed by your identity provider ({me?.auth_source.toUpperCase()}).</p>
         )}
       </div>
+
+      <ApiTokens />
     </div>
   );
 }

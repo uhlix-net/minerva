@@ -33,6 +33,8 @@ single sign-on. Runs on Kubernetes from one container plus PostgreSQL.
   values saved there are stored in the database and override the Helm values / environment.
 - **Help → User Guide** shows every markdown option and page element, with the markdown next to
   the rendered result.
+- **API tokens**: create personal access tokens (Preferences) with `read`, `write` and `spaces` scopes and an expiry, and use
+  `Authorization: Bearer ...` to read and edit pages and create spaces from scripts. Help → User Guide → API has the curl examples.
 - **Modules**: auth providers, environment checks and features are modules; third-party modules load
   from `MINERVA_PLUGIN_DIR`.
 - **Install checks**: the Helm chart refuses to install when the StorageClass, TLS secret or referenced

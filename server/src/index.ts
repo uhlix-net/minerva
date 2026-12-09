@@ -5,7 +5,7 @@ import Fastify from "fastify";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { bootstrapAdmin } from "./auth.js";
+import { bootstrapAdmin, hasBearer } from "./auth.js";
 import { loadAuthSettings } from "./auth-settings.js";
 import { config } from "./config.js";
 import { migrate, pool, waitForDb } from "./db.js";
@@ -22,9 +22,10 @@ const log = (m: string) => app.log.info(m);
 await app.register(cookie, { secret: config.sessionSecret });
 await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
 
-// CSRF: state-changing API calls must carry a header a cross-site form cannot set.
+// CSRF: state-changing API calls must carry a header a cross-site form cannot set. A Bearer (API token) header is
+// such a header too, and a request that carries one never uses the cookie session.
 app.addHook("onRequest", async (req, reply) => {
-  if (req.method !== "GET" && req.method !== "HEAD" && req.url.startsWith("/api/") && req.headers["x-minerva"] !== "1") {
+  if (req.method !== "GET" && req.method !== "HEAD" && req.url.startsWith("/api/") && req.headers["x-minerva"] !== "1" && !hasBearer(req)) {
     return reply.code(403).send({ error: "missing X-Minerva header" });
   }
 });
