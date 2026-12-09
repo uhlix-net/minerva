@@ -138,6 +138,27 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX api_tokens_user ON api_tokens(user_id);
   `,
+  // 0.4.0-rc.3: role-based access control (space roles for users and groups)
+  `
+  ALTER TABLE users ADD COLUMN groups text[] NOT NULL DEFAULT '{}';
+  CREATE TABLE space_permissions (
+    id         serial PRIMARY KEY,
+    space_id   int NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+    principal  text NOT NULL CHECK (principal IN ('authenticated', 'user', 'group')),
+    user_id    int REFERENCES users(id) ON DELETE CASCADE,
+    group_name text,
+    role       text NOT NULL CHECK (role IN ('viewer', 'editor', 'admin')),
+    CHECK ((principal = 'authenticated' AND user_id IS NULL AND group_name IS NULL)
+        OR (principal = 'user' AND user_id IS NOT NULL AND group_name IS NULL)
+        OR (principal = 'group' AND group_name IS NOT NULL AND user_id IS NULL))
+  );
+  CREATE UNIQUE INDEX space_perm_auth ON space_permissions(space_id) WHERE principal = 'authenticated';
+  CREATE UNIQUE INDEX space_perm_user ON space_permissions(space_id, user_id) WHERE principal = 'user';
+  CREATE UNIQUE INDEX space_perm_group ON space_permissions(space_id, group_name) WHERE principal = 'group';
+  -- keep today's behaviour: every signed-in user edits every existing space; the creator administers it
+  INSERT INTO space_permissions(space_id, principal, role) SELECT id, 'authenticated', 'editor' FROM spaces;
+  INSERT INTO space_permissions(space_id, principal, user_id, role) SELECT id, 'user', created_by, 'admin' FROM spaces WHERE created_by IS NOT NULL;
+  `,
 ];
 
 export async function migrate(log: (m: string) => void) {

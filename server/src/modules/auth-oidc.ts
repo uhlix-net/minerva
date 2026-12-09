@@ -97,6 +97,7 @@ const mod: MinervaModule = {
             displayName: String(claims.name ?? username),
             email: claims.email ? String(claims.email) : undefined,
             isAdmin: groups.some((g) => o.adminGroups.includes(g)),
+            groups: groups.map((g) => g.toLowerCase()),
           },
           reply,
         );

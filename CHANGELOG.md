@@ -2,6 +2,31 @@
 
 All notable changes to Minerva. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.4.0-rc.3 (2026-12-09)
+
+### Added
+- **Role-based access control (space permissions).** Every space has a list of who may use it, with three roles:
+  **Viewer** (read pages and history, search, star), **Editor** (plus create, edit, move, copy, delete pages and upload
+  files) and **Space admin** (plus change the space's permissions, name and colour). Site administrators have full
+  access to every space and remain the only ones who can delete a space.
+- Roles can be granted to **a person**, to **a directory / single sign-on group** (the groups your OpenID Connect or LDAP
+  provider reports at each sign-in; an LDAP group may be named by its CN or full DN) or to **everyone signed in**.
+  A person gets the highest role of every row that applies to them.
+- **Permissions dialog**: the shield button on a space card (Spaces page) or *Space permissions* in a page's `…` menu,
+  for space administrators. Settings > Users shows each person's groups.
+- A space a person has no role in is invisible to them: left out of the space list, search, Recent and Starred, and its
+  pages, history and attachments answer 404. Viewers no longer see Edit, Copy, Delete, add-page or drag-and-drop.
+- New spaces start open to everyone signed in as editors, and the creator is the space admin.
+- **API tokens follow roles**: a token's access is its scope and its owner's role (a viewer's write token cannot edit).
+  Changing space permissions, and listing users or groups, is not available to tokens.
+
+### Changed
+- Upgrading keeps today's behaviour: every existing space is editable by everyone signed in, and its creator becomes
+  its space admin. Restrict a space by editing its permissions. Only space admins can now rename or recolour a space.
+- Uploading an attachment now requires the page it belongs to (`pageId`) and the editor role in that space.
+- Moving a page under a parent in a different space is rejected.
+- New database migration (`space_permissions`, `users.groups`); it runs automatically at start.
+
 ## 0.4.0-rc.2 (2026-12-09)
 
 ### Changed

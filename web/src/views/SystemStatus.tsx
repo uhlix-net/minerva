@@ -12,6 +12,7 @@ interface User {
   is_admin: boolean;
   disabled: boolean;
   last_login: string | null;
+  groups?: string[];
 }
 interface Mod {
   id: string;
@@ -100,6 +101,7 @@ export function Users() {
           <tr>
             <th>User</th>
             <th>Source</th>
+            <th>Groups</th>
             <th>Last sign-in</th>
             <th>Admin</th>
             <th>Status</th>
@@ -118,6 +120,9 @@ export function Users() {
               </td>
               <td>
                 <span className="lozenge">{u.auth_source}</span>
+              </td>
+              <td className="muted" style={{ maxWidth: 260, fontSize: "0.85em" }} title={(u.groups ?? []).join("\n")}>
+                {u.groups?.length ? (u.groups.length > 3 ? `${u.groups.slice(0, 3).join(", ")} +${u.groups.length - 3}` : u.groups.join(", ")) : "-"}
               </td>
               <td className="muted">{u.last_login ? timeAgo(u.last_login) : "never"}</td>
               <td>

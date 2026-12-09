@@ -50,6 +50,8 @@ export interface Meta {
   providers: { id: string; type: "password" | "redirect"; label: string; loginPath?: string }[];
 }
 
+export type Role = "viewer" | "editor" | "admin";
+
 export interface Space {
   id: number;
   key: string;
@@ -59,6 +61,8 @@ export interface Space {
   home_page_id: number | null;
   page_count?: number;
   updated_at?: string;
+  /** The signed-in user's role in this space. */
+  my_role?: Role;
 }
 
 export interface TreeNode {
@@ -85,6 +89,7 @@ export interface Page {
   ancestors: { id: number; title: string }[];
   children: { id: number; title: string }[];
   starred?: boolean;
+  my_role?: Role;
 }
 
 /** A page in the sidebar's Starred / Recent lists. */

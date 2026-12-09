@@ -365,7 +365,7 @@ curl -H "Authorization: Bearer $TOKEN" ${base}/api/me`}</Code>
           </div>
         </div>
         <Callout title="What a token can never do">
-          It has its owner's access, never more. It cannot use the administration endpoints or delete a space, change a password or preferences, or create and
+          It has its owner's access, never more: a token owned by a viewer cannot edit, whatever its scopes, and a space the owner cannot see answers <code>404</code>. It cannot use the administration endpoints or delete a space, change a password or preferences, or create and
           revoke tokens (do that on the Preferences page). Disabling the user disables their tokens.
         </Callout>
       </section>
@@ -573,6 +573,43 @@ function About() {
           )}
         </li>
       </ul>
+      <h3 style={{ marginBottom: 6 }}>Who can do what in a space</h3>
+      <p style={{ marginTop: 0 }}>
+        Every space has a list of who may use it (the shield button on a space card, or <em>Space permissions</em> in a page's <code>…</code> menu, for space
+        administrators). You can grant a role to a person, to a directory / single sign-on group, or to everyone signed in. A person gets the highest role of every
+        row that applies to them; with no row they cannot see the space at all (it is left out of lists, search and Recent).
+      </p>
+      <table className="data">
+        <thead>
+          <tr>
+            <th>Role</th>
+            <th>Can</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Viewer</td>
+            <td>Read pages and history, search, star pages</td>
+          </tr>
+          <tr>
+            <td>Editor</td>
+            <td>Everything a viewer can, plus create, edit, move, copy and delete pages, and upload files</td>
+          </tr>
+          <tr>
+            <td>Space admin</td>
+            <td>Everything an editor can, plus change the space's permissions, name and colour</td>
+          </tr>
+          <tr>
+            <td>Site administrator</td>
+            <td>Full access to every space, plus Settings; the only role that can delete a space</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="muted">
+        New spaces start open to everyone signed in as editors, and the person who creates a space is its space admin. Group grants follow the groups your identity
+        provider reports at each sign-in, so a change in the directory applies the next time the person signs in. For LDAP, a group can be named by its CN
+        (<code>editors</code>) or its full DN.
+      </p>
       <p>
         New to writing pages? The <Link to="/help?tab=guide">User Guide</Link> tab shows all the markdown options and page elements; its <Link to="/help?tab=guide&guide=api">API</Link> tab explains how scripts can use Minerva with an API token.
       </p>

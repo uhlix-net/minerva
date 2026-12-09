@@ -15,6 +15,8 @@ export interface SessionUser {
   is_admin: boolean;
   auth_source: string;
   prefs: Record<string, unknown>;
+  /** Directory / SSO groups from the last sign-in (lower case). */
+  groups: string[];
   /** Set when the request was authenticated with a personal access token (API) instead of a session. */
   token?: { id: number; scopes: string[] };
 }
@@ -63,7 +65,7 @@ export async function currentUser(req: FastifyRequest): Promise<SessionUser | un
     const tok = bearerOf(req);
     if (!tok || !tok.startsWith(TOKEN_PREFIX)) return undefined;
     const r = await one(
-      `SELECT t.id AS token_id, t.scopes, u.id, u.username, u.display_name, u.email, u.is_admin, u.auth_source, u.prefs
+      `SELECT t.id AS token_id, t.scopes, u.id, u.username, u.display_name, u.email, u.is_admin, u.auth_source, u.prefs, u.groups
          FROM api_tokens t JOIN users u ON u.id = t.user_id
         WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > now()) AND NOT u.disabled`,
       [hashToken(tok)],
@@ -76,7 +78,7 @@ export async function currentUser(req: FastifyRequest): Promise<SessionUser | un
   const sid = sessionId(req);
   if (!sid) return undefined;
   return one<SessionUser>(
-    `SELECT u.id, u.username, u.display_name, u.email, u.is_admin, u.auth_source, u.prefs
+    `SELECT u.id, u.username, u.display_name, u.email, u.is_admin, u.auth_source, u.prefs, u.groups
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.id = $1 AND s.expires_at > now() AND NOT u.disabled`,
     [sid],
@@ -84,12 +86,13 @@ export async function currentUser(req: FastifyRequest): Promise<SessionUser | un
 }
 
 /** Routes an API token can never call, whatever its scopes (no minting tokens, no password or preference changes, no administration). */
-const SESSION_ONLY = ["/api/admin", "/api/me/tokens", "/api/me/password", "/api/me/prefs", "/api/auth"];
+const SESSION_ONLY = ["/api/admin", "/api/me/tokens", "/api/me/password", "/api/me/prefs", "/api/auth", "/api/users", "/api/groups"];
 
 /** Why this token may not make this request, or undefined if it may. */
 function tokenDenied(req: FastifyRequest, scopes: string[]): string | undefined {
   const url = (req.routeOptions?.url ?? req.url.split("?")[0]) as string;
-  if (SESSION_ONLY.some((p) => url === p || url.startsWith(p + "/"))) return "not available to API tokens";
+  // changing who can access a space (the permissions endpoints) is never available to a token
+  if (SESSION_ONLY.some((p) => url === p || url.startsWith(p + "/")) || url.endsWith("/permissions")) return "not available to API tokens";
   if (req.method === "GET" || req.method === "HEAD") return scopes.length ? undefined : "token has no scopes";
   if (req.method === "POST" && url === "/api/spaces") return scopes.includes("spaces") ? undefined : "token needs the 'spaces' scope";
   return scopes.includes("write") ? undefined : "token needs the 'write' scope";
@@ -121,11 +124,12 @@ export async function upsertExternalUser(id: ExternalIdentity): Promise<number> 
   if (id.source === "local") return Number(id.externalId);
   const existing = await one(`SELECT id FROM users WHERE auth_source = $1 AND external_id = $2`, [id.source, id.externalId]);
   if (existing) {
-    await q(`UPDATE users SET display_name = $2, email = $3, is_admin = $4 WHERE id = $1`, [
+    await q(`UPDATE users SET display_name = $2, email = $3, is_admin = $4, groups = $5 WHERE id = $1`, [
       existing.id,
       id.displayName,
       id.email ?? null,
       id.isAdmin,
+      id.groups ?? [],
     ]);
     return existing.id;
   }
@@ -133,9 +137,9 @@ export async function upsertExternalUser(id: ExternalIdentity): Promise<number> 
   let username = id.username;
   if (await one(`SELECT 1 FROM users WHERE lower(username) = lower($1)`, [username])) username = `${id.username}@${id.source}`;
   const r = await one(
-    `INSERT INTO users(username, display_name, email, auth_source, external_id, is_admin)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [username, id.displayName, id.email ?? null, id.source, id.externalId, id.isAdmin],
+    `INSERT INTO users(username, display_name, email, auth_source, external_id, is_admin, groups)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [username, id.displayName, id.email ?? null, id.source, id.externalId, id.isAdmin, id.groups ?? []],
   );
   return r.id;
 }

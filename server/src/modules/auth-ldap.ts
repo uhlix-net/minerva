@@ -56,6 +56,8 @@ const mod: MinervaModule = {
           displayName: first(e[l.displayNameAttr]) ?? uname,
           email: first(e[l.emailAttr]),
           isAdmin: groups.some((g) => lower(l.adminGroups).includes(g)),
+          // both the full DN and the CN, so a grant can name either ('cn=editors,ou=groups,...' or just 'editors')
+          groups: [...new Set(groups.flatMap((g) => [g, /^cn=([^,]+)/.exec(g)?.[1] ?? g]))],
         };
       } finally {
         await c.unbind().catch(() => {});

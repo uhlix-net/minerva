@@ -24,6 +24,8 @@ export interface ExternalIdentity {
   displayName: string;
   email?: string;
   isAdmin: boolean;
+  /** Directory / SSO group names (lower case) refreshed at every sign-in; used for space permissions. */
+  groups?: string[];
 }
 
 export interface PasswordAuthProvider {
