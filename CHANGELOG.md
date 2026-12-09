@@ -2,6 +2,12 @@
 
 All notable changes to Minerva. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.4.0-rc.4 (2026-12-09)
+
+### Added
+- **Help > Permissions** tab: how space roles work, a role table, how to change access, common setups, groups, API
+  tokens and what to check when a space, page or button is missing. (Replaces the short roles section on the About tab.)
+
 ## 0.4.0-rc.3 (2026-12-09)
 
 ### Added

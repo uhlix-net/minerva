@@ -573,42 +573,8 @@ function About() {
           )}
         </li>
       </ul>
-      <h3 style={{ marginBottom: 6 }}>Who can do what in a space</h3>
-      <p style={{ marginTop: 0 }}>
-        Every space has a list of who may use it (the shield button on a space card, or <em>Space permissions</em> in a page's <code>…</code> menu, for space
-        administrators). You can grant a role to a person, to a directory / single sign-on group, or to everyone signed in. A person gets the highest role of every
-        row that applies to them; with no row they cannot see the space at all (it is left out of lists, search and Recent).
-      </p>
-      <table className="data">
-        <thead>
-          <tr>
-            <th>Role</th>
-            <th>Can</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>Viewer</td>
-            <td>Read pages and history, search, star pages</td>
-          </tr>
-          <tr>
-            <td>Editor</td>
-            <td>Everything a viewer can, plus create, edit, move, copy and delete pages, and upload files</td>
-          </tr>
-          <tr>
-            <td>Space admin</td>
-            <td>Everything an editor can, plus change the space's permissions, name and colour</td>
-          </tr>
-          <tr>
-            <td>Site administrator</td>
-            <td>Full access to every space, plus Settings; the only role that can delete a space</td>
-          </tr>
-        </tbody>
-      </table>
-      <p className="muted">
-        New spaces start open to everyone signed in as editors, and the person who creates a space is its space admin. Group grants follow the groups your identity
-        provider reports at each sign-in, so a change in the directory applies the next time the person signs in. For LDAP, a group can be named by its CN
-        (<code>editors</code>) or its full DN.
+      <p>
+        Who can see and edit what is controlled per space: see the <Link to="/help?tab=permissions">Permissions</Link> tab.
       </p>
       <p>
         New to writing pages? The <Link to="/help?tab=guide">User Guide</Link> tab shows all the markdown options and page elements; its <Link to="/help?tab=guide&guide=api">API</Link> tab explains how scripts can use Minerva with an API token.
@@ -617,10 +583,171 @@ function About() {
   );
 }
 
+function Tick({ on }: { on: boolean }) {
+  return on ? <strong style={{ color: "var(--success, #1f845a)" }}>Yes</strong> : <span className="muted">-</span>;
+}
+
+/** Permissions: how space roles work, how to set them, and what to check when someone cannot see or edit something. */
+function PermissionsHelp() {
+  const { me } = useSession();
+  const rows: [string, boolean, boolean, boolean, boolean][] = [
+    ["See the space; read pages, history and attachments; search; star", true, true, true, true],
+    ["Create, edit, move, copy and delete pages; restore versions; upload files", false, true, true, true],
+    ["Change the space's name, description and colour", false, false, true, true],
+    ["Change the space's permissions", false, false, true, true],
+    ["Create a space (becomes its space admin)", true, true, true, true],
+    ["Delete a space; use Settings (users, sign-in, modules)", false, false, false, true],
+  ];
+  return (
+    <>
+      <h3 style={{ marginTop: 0 }}>How access works</h3>
+      <p>
+        Access is set <strong>per space</strong>. A space has a list of <em>grants</em>; each grant gives a role to a person, to a group from your sign-in
+        provider, or to everyone who is signed in. You get the <strong>highest</strong> role of every grant that applies to you. If none applies you cannot see
+        the space at all: it is left out of Spaces, search, Recent and Starred, and links to its pages show "not found".
+      </p>
+      <h3>Roles</h3>
+      <table className="data">
+        <thead>
+          <tr>
+            <th>You can</th>
+            <th>Viewer</th>
+            <th>Editor</th>
+            <th>Space admin</th>
+            <th>Site admin</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([what, ...r]) => (
+            <tr key={what}>
+              <td>{what}</td>
+              {r.map((on, i) => (
+                <td key={i}>
+                  <Tick on={on} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">
+        A site admin is a user with the Admin flag (or an admin group from sign-in); they have full access to every space whatever its grants say. Creating a space
+        needs only an account.
+      </p>
+
+      <h3>Changing who has access</h3>
+      <ol>
+        <li>
+          Open the <strong>Spaces</strong> page and click the <strong>shield</strong> button on the space's card, or open any page in the space and choose{" "}
+          <em>… &gt; Space permissions</em>. Only space admins and site admins see it.
+        </li>
+        <li>
+          Under <strong>Add</strong>, pick <em>A person</em> (search by name or username), <em>A directory / SSO group</em> (type its name; known groups are
+          suggested) or <em>Everyone signed in</em>, choose a role, and add it.
+        </li>
+        <li>
+          Change a role from the list, or remove a row with the bin. Press <strong>Save permissions</strong>: nothing changes until you do.
+        </li>
+      </ol>
+      <Callout title="You cannot lock yourself out">
+        A space admin cannot save a list that removes their own admin access (site admins are exempt). To make a space private, remove the{" "}
+        <em>Everyone signed in</em> row and add the people or groups that need it.
+      </Callout>
+
+      <h3>Common setups</h3>
+      <table className="data">
+        <thead>
+          <tr>
+            <th>Goal</th>
+            <th>Grants</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Open wiki (the default for new spaces)</td>
+            <td>Everyone signed in: Editor</td>
+          </tr>
+          <tr>
+            <td>Everyone reads, a team writes</td>
+            <td>Everyone signed in: Viewer; group <code>docs-team</code>: Editor</td>
+          </tr>
+          <tr>
+            <td>Private to a team</td>
+            <td>Group <code>ops</code>: Editor; one or two people: Space admin; no "everyone" row</td>
+          </tr>
+          <tr>
+            <td>Published reference with one owner</td>
+            <td>Everyone signed in: Viewer; the owner: Space admin</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Groups</h3>
+      <ul>
+        <li>
+          Groups come from your sign-in provider (OpenID Connect or LDAP) and are saved at <strong>each sign-in</strong>. If someone is added to or removed from
+          a group in the directory, it applies the next time they sign in. Site admins can see each person's groups under Settings &gt; Users.
+        </li>
+        <li>
+          Group names are not case-sensitive. For LDAP you can use the short name (<code>editors</code>) or the full DN.
+        </li>
+        <li>Local accounts have no groups; grant them access as people, or through "Everyone signed in".</li>
+        <li>The group suggestions list only groups someone has already signed in with. You can still type a name that has not appeared yet.</li>
+      </ul>
+
+      <h3>API tokens</h3>
+      <p>
+        A token never has more access than its owner. A token's reach is its <strong>scope</strong> (read, write, spaces) <em>and</em> its owner's role in each
+        space, so a write token owned by a viewer still cannot edit, and a space the owner cannot see answers <code>404</code>. Managing permissions, listing users
+        and listing groups are not available to tokens. If an owner's access is removed, their tokens lose it immediately. Group changes reach a token only after
+        its owner next signs in. Automation that must reach every space (the nightly project sync, seeding scripts) should use a site admin's account.
+      </p>
+
+      <h3>When something is missing</h3>
+      <table className="data">
+        <thead>
+          <tr>
+            <th>What you see</th>
+            <th>Likely reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>A space or page is "not found"</td>
+            <td>You have no grant in that space (the link may be right). Ask a space admin.</td>
+          </tr>
+          <tr>
+            <td>No Edit button, no add-page (+), no drag-and-drop</td>
+            <td>You are a Viewer there.</td>
+          </tr>
+          <tr>
+            <td>"You only have read access to this space" or "space administrators only"</td>
+            <td>The action needs a higher role in that space.</td>
+          </tr>
+          <tr>
+            <td>A group change in the directory has no effect</td>
+            <td>Sign out and in again; groups refresh at sign-in.</td>
+          </tr>
+          <tr>
+            <td>An image or file link stopped working</td>
+            <td>Files follow the page they were uploaded to: if you lost access to that space, its files are hidden too.</td>
+          </tr>
+        </tbody>
+      </table>
+      {me?.is_admin && (
+        <p className="muted">
+          You are a site admin, so you see every space and can open any space's permissions from the Spaces page.
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Help: one tab per topic (?tab=...); About is the first and default. Add new tabs to HELP_TABS. */
 const HELP_TABS: { id: string; label: string; view: () => ReactNode }[] = [
   { id: "about", label: "About", view: () => <About /> },
   { id: "guide", label: "User Guide", view: () => <UserGuide /> },
+  { id: "permissions", label: "Permissions", view: () => <PermissionsHelp /> },
 ];
 
 export function HelpView() {
